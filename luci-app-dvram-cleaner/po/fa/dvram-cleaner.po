@@ -124,8 +124,8 @@ msgstr "کل RAM"
 msgid "Free RAM"
 msgstr "RAM آزاد"
 
-msgid "File cache"
-msgstr "کش فایل"
+msgid "Page cache"
+msgstr "کش صفحات"
 
 msgid "Reclaimable kernel slab"
 msgstr "حافظهٔ قابل‌بازیابی هسته"
@@ -288,3 +288,6 @@ msgstr "صفحات فشرده‌سازی‌شده"
 
 msgid "Free pages discarded"
 msgstr "صفحات آزاد دورریخته‌شده"
+
+msgid "The cache reclaim timer is unavailable."
+msgstr "زمان‌سنج پاکسازی کش در دسترس نیست"

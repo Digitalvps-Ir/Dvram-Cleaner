@@ -43,8 +43,8 @@ msgstr "RAM قابل‌استفاده"
 msgid "Total RAM"
 msgstr "کل RAM"
 
-msgid "File cache"
-msgstr "کش فایل"
+msgid "Page cache"
+msgstr "کش صفحات"
 
 msgid "Swap used / total"
 msgstr "Swap مصرف‌شده / کل"
@@ -72,3 +72,6 @@ msgstr "کش یک‌بار آزاد شود؟"
 
 msgid "Rebuilding cache may temporarily increase disk I/O."
 msgstr "بازسازی کش ممکن است موقتاً فعالیت دیسک را افزایش دهد."
+
+msgid "The cache reclaim timer is unavailable."
+msgstr "زمان‌سنج پاکسازی کش در دسترس نیست"

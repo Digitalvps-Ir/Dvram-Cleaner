@@ -13,6 +13,7 @@ const messages = {
 	sync_failed: _('Disk synchronization failed. The cache was kept.'),
 	busy: _('Another memory action is running.'),
 	cache_unavailable: _('The kernel cache control is unavailable.'),
+	cooldown_unavailable: _('The cache reclaim timer is unavailable.'),
 	reclaim_failed: _('The kernel rejected the cache request.')
 };
 const mib = n => Number.isFinite(n) ? (n / 1024).toFixed(1) + ' MiB' : '—';
@@ -48,7 +49,7 @@ return view.extend({
 			const values = [
 				[_('Available RAM'), mib(m.MemAvailable)],
 				[_('Total RAM'), mib(m.MemTotal)],
-				[_('File cache'), mib(m.Cached)],
+				[_('Page cache'), mib(m.Cached)],
 				[_('Swap used / total'), mib(swap) + ' / ' + mib(m.SwapTotal)],
 				[_('OOM kills since boot'), String(data?.counters?.oom_kill ?? '—')]
 			];

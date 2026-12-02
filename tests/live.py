@@ -25,7 +25,7 @@ UBUS = "dvram-cleaner"
 
 
 class Guest:
-    def __init__(self, base: Path, folder: Path, memory: int):
+    def __init__(self, base: Path, folder: Path, memory: int, qemu: str, arm_uefi: Path | None):
         if not base.is_file():
             raise ValueError(f"OpenWrt image does not exist: {base}")
         disk = folder / "test.qcow2"
@@ -57,11 +57,15 @@ class Guest:
         network = (f"user,id=lan,restrict=on,net=192.168.1.0/24,host=192.168.1.2,"
                    f"hostfwd=tcp:127.0.0.1:{self.port}-192.168.1.1:80,"
                    f"guestfwd=tcp:192.168.1.99:8000-cmd:socat STDIO TCP:127.0.0.1:{self.transfer.server_port}")
+        platform = (["-machine", "virt", "-cpu", "cortex-a57", "-bios", str(arm_uefi),
+                     "-drive", f"file={disk},format=qcow2,if=none,id=disk",
+                     "-device", "virtio-blk-pci,drive=disk", "-device", "virtio-net-pci,netdev=lan"]
+                    if arm_uefi else ["-machine", "accel=kvm:tcg", "-drive", f"file={disk},format=qcow2,if=ide",
+                                      "-device", "e1000,netdev=lan"])
         self.proc = subprocess.Popen(
-            ["qemu-system-x86_64", "-machine", "accel=kvm:tcg", "-m", str(memory),
+            [qemu, "-m", str(memory),
              "-smp", "2", "-display", "none", "-serial", "stdio", "-monitor", "none",
-             "-drive", f"file={disk},format=qcow2,if=ide", "-netdev", network,
-             "-device", "e1000,netdev=lan"],
+             "-netdev", network, *platform],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             bufsize=0,
         )
@@ -95,7 +99,13 @@ class Guest:
         time.sleep(8)
         self.send("dmesg -n 1; stty -echo; echo DVCONSOLE")
         self.await_match(rb"\r?\nDVCONSOLE\r?\n", 20)
-        self.run("test -r /etc/openwrt_release && ubus list session | grep -qx session", timeout=25)
+        self.run("i=0; until ubus list session 2>/dev/null | grep -qx session; do "
+                 "i=$((i+1)); if [ \"$i\" -ge 25 ]; then break; fi; sleep 1; done; "
+                 "test -r /etc/openwrt_release && ubus list session | grep -qx session || "
+                 "{ logread | tail -45; ls -l /etc/rc.d; exit 1; }", timeout=38)
+        self.run("i=0; until ip -4 addr show | grep -q '192.168.1.1/24'; do "
+                 "i=$((i+1)); if [ \"$i\" -ge 40 ]; then ip addr; logread | tail -30; exit 1; fi; "
+                 "sleep 1; done", timeout=55)
 
     def run(self, cmd: str, timeout: int = 20, check: bool = True) -> tuple[str, int]:
         self.command_id += 1
@@ -229,9 +239,17 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
     before = {l for l in out.splitlines() if l.startswith("system.")}
     assert_code(vm.rpc("zram_settings", {"size": "32", "algorithm": "lzo", "priority": "90"}),
                 True, "settings_saved")
+    actual = {"size": "32", "algorithm": "lzo", "priority": "90"}
+    file_stats, _ = vm.run("ls -id /etc/config/system | sed 's/^/INODE=/'")
+    assert_code(vm.rpc("zram_settings", actual), True, "settings_saved")
+    again, _ = vm.run("ls -id /etc/config/system | sed 's/^/INODE=/'")
+    assert re.search(r"^INODE=(.*)$", file_stats, re.M)[1] == re.search(r"^INODE=(.*)$", again, re.M)[1]
     out, _ = vm.run("uci -q show system")
     after = {l for l in out.splitlines() if l.startswith("system.") and ".zram_" not in l}
     assert before == after, (before, after)
+    vm.run("mkdir -p /var/run/uci && cp /etc/config/system /var/run/uci/system")
+    assert_code(vm.rpc("zram_settings", {**actual, "priority": "91"}), False, "pending_settings")
+    vm.run("rm /var/run/uci/system")
     assert_code(vm.rpc("zram_action", {"action": "enable"}), True, "zram_enable")
     assert vm.rpc("status")["zram"]["boot"]
     assert_code(vm.rpc("zram_action", {"action": "disable"}), True, "zram_disable")
@@ -269,7 +287,8 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
     assert z["size"] == z["algorithm"] == z["priority"] == "", z
     return {"start_stop": True, "compaction": True, "boot_toggle": True,
             "settings_roundtrip": True, "other_uci_keys_preserved": True,
-            "pending_uci_preserved": True, "active_device": active,
+            "pending_uci_preserved": True, "uci_override_preserved": True, "no_op_does_not_replace_config": True,
+            "active_device": active,
             "stop_guard_with_live_swap": bool(pageout), "synthetic_pageout_device": pressure}
 
 
@@ -285,6 +304,8 @@ def main() -> None:
     parser.add_argument("--zram-packages", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--memory", type=int, default=192)
+    parser.add_argument("--qemu", default="qemu-system-x86_64")
+    parser.add_argument("--arm-uefi", type=Path)
     parser.add_argument("--browser", type=Path)
     parser.add_argument("--edition", choices=["full", "lite"], default="full")
     parser.add_argument("--skip-faults", action="store_true", help="Use with the historical shell-RPC package")
@@ -303,12 +324,13 @@ def main() -> None:
     if args.package:
         evidence["sha256"] = hashlib.sha256(args.package.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory(prefix="dvram-vm-") as work:
-        vm = Guest(args.image, Path(work), args.memory)
+        vm = Guest(args.image, Path(work), args.memory, args.qemu, args.arm_uefi)
         try:
             vm.boot()
             version, _ = vm.run("grep DISTRIB_RELEASE /etc/openwrt_release")
             assert "25.12.6" in version, version
-            evidence["openwrt"] = "25.12.6 x86_64"
+            arch, _ = vm.run("uname -m")
+            evidence["openwrt"] = "25.12.6 " + arch.strip().splitlines()[-1]
             pre = output_snapshot(vm)
             space, _ = vm.run("printf 'USED=%s\\n' \"$(df -k /overlay | awk 'END {print $3}')\"")
             used_before = parse_measure(space, "USED")
@@ -344,7 +366,7 @@ def main() -> None:
                 evidence["verified_package_signature"] = bool(args.key)
             else:
                 stage_source(vm)
-            vm.run(f"/etc/init.d/rpcd reload && sleep 1 && ubus list {UBUS} | grep -qx {UBUS}",
+            vm.run(f"/usr/libexec/rpcd/{UBUS} list && /etc/init.d/rpcd reload && sleep 1 && ubus list {UBUS} | grep -qx {UBUS}",
                    timeout=30)
             assert pre == output_snapshot(vm), "Install changed UCI configuration, host name or swap."
             evidence["unchanged_on_install"] = ["hostname", "/etc/config manifest", "/proc/swaps"]
@@ -354,6 +376,10 @@ def main() -> None:
             evidence["overlay_apk_database_delta_kib"] = int(re.search(r"^DB=(\d*)$", db, re.M).group(1) or "0") - db_before
             initial = vm.rpc("status")
             assert initial["ok"] is True and initial["memory"]["MemAvailable"] > 0
+            native, _ = vm.run("grep -E '^(oom_kill|pswpin|pswpout)[[:blank:]]+' /proc/vmstat || :")
+            native_keys = re.findall(r"^(oom_kill|pswpin|pswpout)[ \t]+[0-9]+$", native, re.M)
+            assert set(initial.get("counters", {})) == set(native_keys), (initial, native)
+            evidence["vmstat_keys_match_kernel"] = sorted(native_keys)
             if lite:
                 methods, _ = vm.run(f"ubus -v list {UBUS}")
                 assert '"status"' in methods and '"reclaim"' in methods and "zram_action" not in methods, methods
@@ -379,6 +405,7 @@ def main() -> None:
                 if result.returncode:
                     raise RuntimeError(result.stderr)
                 evidence["browser"] = json.loads(result.stdout)
+                vm.run("test -s /var/run/dvram-cleaner.last && rm /var/run/dvram-cleaner.last")
             assert_code(vm.rpc("reclaim", {"mode": "invalid"}), False, "invalid_mode")
             if not lite:
                 assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_missing")
@@ -407,7 +434,11 @@ def main() -> None:
                 vm.put((ROOT / "tests/cache-faults.sh").read_bytes(), "/tmp/cache-faults.sh")
                 faults, _ = vm.run(f"sh /tmp/cache-faults.sh {UBUS}", timeout=30)
                 assert "DV_FAULT_OK" in faults
-                evidence["synthetic_cache_checks"] = ["sync failure", "sync before write", "kernel write failure", "all three modes", "cooldown", "concurrent lock"]
+                evidence["synthetic_cache_checks"] = ["sync failure", "sync before write", "kernel write failure",
+                                                     "all three modes", "cooldown", "malformed timer", "unwritable timer",
+                                                     "missing uptime", "concurrent lock", "no lock inherited on exec"]
+                if not lite:
+                    evidence["synthetic_cache_checks"].append("malformed zram swap snapshot")
             vm.run(f"test -z \"$(pidof {UBUS} 2>/dev/null)\"")
             evidence["no_resident_process_after_requests"] = True
             evidence["zram"] = zram_checks(vm, args.zram_packages, args.pageout) if args.zram_packages else "not exercised"

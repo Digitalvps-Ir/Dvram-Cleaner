@@ -9,37 +9,37 @@
 
 ## رفتار نصب و اجرا
 
-بسته‌ها مستقل از \`zram-swap\` هستند. نام روتر، فایل‌های تنظیمات سیستم، DNS، شبکه و رفتار Swap هنگام نصب حفظ می‌شوند. ثبت RPC با دستور صریح \`/etc/init.d/rpcd reload\` پس از نصب انجام می‌شود.
+بسته‌ها مستقل از `zram-swap` هستند. نام روتر، فایل‌های تنظیمات سیستم، DNS، شبکه و رفتار Swap هنگام نصب حفظ می‌شوند. ثبت RPC با دستور صریح `/etc/init.d/rpcd reload` پس از نصب انجام می‌شود.
 
-افزونهٔ حافظه daemon، Cron و نظرسنجی دوره‌ای ندارد. پردازش ucode در زمان درخواست خواندن یا اجرای عمل آغاز می‌شود. پاک‌سازی موفق با یک فاصلهٔ ۱۵ ثانیه‌ای محافظت می‌شود. دو نسخه برای جلوگیری از پاک‌سازی هم‌زمان از قفل و زمان مشترک در tmpfs استفاده می‌کنند. درخواست پاک‌سازی ابتدا \`sync\`، سپس نوشتن و بررسی flush را انجام می‌دهد و خطای واقعی را برمی‌گرداند.
+افزونهٔ حافظه daemon، Cron و نظرسنجی دوره‌ای ندارد. پردازش ucode در زمان درخواست خواندن یا اجرای عمل آغاز می‌شود. دو نسخه برای جلوگیری از پاک‌سازی هم‌زمان از قفل و زمان مشترک در tmpfs استفاده می‌کنند. بعد از `sync` موفق، زمان شروع ثبت می‌شود و پاک‌سازی با فاصلهٔ ۱۵ ثانیه‌ای نسبت به آن بررسی می‌شود. درخواست در صورت خطای زمان‌سنج، همگام‌سازی دیسک یا نوشتن در هسته، خطای مربوط را برمی‌گرداند.
 
-در Full، کنترل‌ها وقتی در دسترس‌اند که \`zram-swap\` رسمی روی همان روتر نصب باشد. عملیات شروع، توقف، فشرده‌سازی مجدد و تغییر تنظیمات مستقل‌اند. توقف هنگام وجود صفحات Swap رد می‌شود. اندازه، الگوریتم موجود در هسته و اولویت، فقط با ذخیرهٔ صریح در System ثبت می‌شوند و برای راه‌اندازی بعدی‌اند. اگر تغییرات UCI معلق وجود دارد، درخواست ذخیره رد می‌شود. Lite وضعیت Swap و RAM را می‌خواند و تغییر zram از صفحهٔ آن در دسترس نیست.
+در Full، کنترل‌ها وقتی در دسترس‌اند که `zram-swap` رسمی روی همان روتر نصب باشد. عملیات شروع، توقف، فشرده‌سازی مجدد و تغییر تنظیمات مستقل‌اند. توقف هنگام وجود صفحات Swap یا نامعتبر بودن آمار Swap رد می‌شود. اندازه، الگوریتم موجود در هسته و اولویت، فقط با ذخیرهٔ صریح در System ثبت می‌شوند و برای راه‌اندازی بعدی‌اند. درخواست ذخیره هنگام وجود تغییرات معلق یا override فعال UCI رد می‌شود. ذخیرهٔ دوبارهٔ همان مقادیر روی فلش نمی‌نویسد. Lite وضعیت Swap و RAM را می‌خواند.
 
 آزادسازی کش و بازسازی آن می‌تواند موقتاً فعالیت دیسک را زیاد کند. zram هنگام جابه‌جایی صفحات مصرف CPU دارد. برای اولین بررسی کمبود حافظه، MemAvailable و خطاهای OOM را بخوانید. [مستندات drop_caches](https://docs.kernel.org/admin-guide/sysctl/vm.html#drop-caches) · [مستندات zram](https://docs.kernel.org/admin-guide/blockdev/zram.html)
 
 ## نصب APK امضاشده
 
-از باندل انتشار، بستهٔ نسخهٔ انتخابی و کلید عمومی را به \`/tmp\` روتر منتقل کنید. برای حالت فارسی بستهٔ ترجمهٔ همان نسخه را هم بردارید. \`SHA256SUMS\` برای صحت سنجی فایل‌های باندل است.
+از باندل انتشار، بستهٔ نسخهٔ انتخابی و کلید عمومی را به `/tmp` روتر منتقل کنید. برای حالت فارسی بستهٔ ترجمهٔ همان نسخه را هم بردارید. `SHA256SUMS` برای صحت سنجی فایل‌های باندل است.
 
-\`\`\`sh
+```sh
 work="$(mktemp -d /tmp/dvram-keys.XXXXXX)"
 cp /etc/apk/keys/* "$work/"
 cp /tmp/dvram-cleaner-release.pem "$work/"
 
 # Lite، نسخهٔ پیشنهادی برای کمترین حجم
-apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-lite-1.1.0-r1.apk
+apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-lite-1.2.0-r1.apk
 
 # ترجمهٔ فارسی Lite، اختیاری
-apk --keys-dir "$work" add /tmp/luci-i18n-dvram-cleaner-lite-fa-1.1.0-r1.apk
+apk --keys-dir "$work" add /tmp/luci-i18n-dvram-cleaner-lite-fa-1.2.0-r1.apk
 
 # پس از نصب موفق و در زمان مناسب برای نشست‌های LuCI
 /etc/init.d/rpcd reload
-\`\`\`
+```
 
-برای Full، فایل‌ها به‌ترتیب \`luci-app-dvram-cleaner-1.1.0-r1.apk\` و \`luci-i18n-dvram-cleaner-fa-1.1.0-r1.apk\` هستند. Full نسخهٔ 1.0 را به‌شکل ارتقای معمول APK جایگزین می‌کند. اگر ترجمهٔ Full نسخهٔ 1.0 نصب است، دو فایل جدید Full را در **یک دستور** به APK بدهید تا وابستگی دقیق نسخهٔ ترجمه هم‌زمان ارتقا پیدا کند.
+برای Full، فایل‌ها به‌ترتیب `luci-app-dvram-cleaner-1.2.0-r1.apk` و `luci-i18n-dvram-cleaner-fa-1.2.0-r1.apk` هستند. اگر از قبل ترجمهٔ فارسی نصب است، در هر دو نسخهٔ Full و Lite بستهٔ اصلی و ترجمهٔ جدید را در **یک دستور** به APK بدهید تا هم‌زمان ارتقا پیدا کنند. نمونهٔ زیر برای Full است.
 
 ~~~sh
-apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-1.1.0-r1.apk /tmp/luci-i18n-dvram-cleaner-fa-1.1.0-r1.apk
+apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-1.2.0-r1.apk /tmp/luci-i18n-dvram-cleaner-fa-1.2.0-r1.apk
 /etc/init.d/rpcd reload
 ~~~
 
@@ -49,7 +49,7 @@ Lite نام بستهٔ جداگانه دارد. برای کمینه‌کردن �
 
 ## ساخت و تست
 
-\`\`\`sh
+```sh
 # اختیاری، همان کوچک‌ساز محیط ساخت انتشار
 npm install --prefix /path/to/host-tools --no-audit --no-fund terser@5.51.4
 export DVRAM_TERSER=/path/to/host-tools/node_modules/terser/bin/terser
@@ -57,11 +57,16 @@ export DVRAM_TERSER=/path/to/host-tools/node_modules/terser/bin/terser
 sh build.sh /path/to/official-openwrt-sdk /path/to/luci-source /path/to/signing-key.pem
 
 python3 tests/live.py --edition lite --image /path/to/openwrt-x86-64-squashfs.img \\
-  --package dist/luci-app-dvram-cleaner-lite-1.1.0-r1.apk \\
+  --package dist/luci-app-dvram-cleaner-lite-1.2.0-r1.apk \\
   --key dist/dvram-cleaner-release.pem --output /tmp/dvram-lite-result.json
-\`\`\`
 
-ساخت روی WSL از ابزار بسته‌بندی SDK رسمی OpenWrt 25.12.6، ابزارهای LuCI و در صورت تعیین متغیر میزبان از Terser استفاده می‌کند. حالت بدون Terser از jsmin رسمی LuCI استفاده می‌کند. تولید APK به user namespace محلی نیاز دارد. تست QEMU با یک دیسک QCOW جدا و شبکهٔ محدود به میزبان انجام می‌شود. اجرای تست کامل از \`--zram-packages\`، \`--pageout\`، \`--cost-probe\` و \`--browser\` نیز پشتیبانی می‌کند.
+python3 tests/compare.py --image /path/to/openwrt-x86-64-squashfs.img \
+  --baseline dist/luci-app-dvram-cleaner-1.1.0-r1.apk \
+  --candidate dist/luci-app-dvram-cleaner-1.2.0-r1.apk \
+  --key dist/dvram-cleaner-release.pem --cost-probe /path/to/status-cost
+```
+
+ساخت روی WSL از ابزار بسته‌بندی SDK رسمی OpenWrt 25.12.6، ابزارهای LuCI و در صورت تعیین متغیر میزبان از Terser استفاده می‌کند. حالت بدون Terser از jsmin رسمی LuCI برای رابط استفاده می‌کند. تولید APK به user namespace محلی نیاز دارد. تست QEMU با یک دیسک QCOW جدا و شبکهٔ محدود به میزبان انجام می‌شود. اجرای تست کامل از `--zram-packages`، `--pageout`، `--cost-probe`، `--browser` و برای ARM64 از `--qemu` و `--arm-uefi` پشتیبانی می‌کند. [گزارش انتشار 1.2.0](docs/RELEASE-1.2.0.fa.md)
 
 ## رفرنس طراحی
 

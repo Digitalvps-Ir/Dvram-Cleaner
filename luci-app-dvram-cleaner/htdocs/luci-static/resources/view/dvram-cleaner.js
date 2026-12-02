@@ -19,6 +19,7 @@ const messages = {
 	invalid_request: _('The request is invalid.'),
 	invalid_mode: _('Select a supported cache type.'),
 	cache_unavailable: _('The kernel cache control is unavailable.'),
+	cooldown_unavailable: _('The cache reclaim timer is unavailable.'),
 	lock_failed: _('The action lock is unavailable.'),
 	busy: _('Another memory action is running.'),
 	sync_failed: _('Disk synchronization failed. The cache was kept.'),
@@ -83,7 +84,7 @@ function memory(state) {
 		[_('Available RAM'), mib(m.MemAvailable) + percent],
 		[_('Total RAM'), mib(m.MemTotal)],
 		[_('Free RAM'), mib(m.MemFree)],
-		[_('File cache'), mib(m.Cached)],
+		[_('Page cache'), mib(m.Cached)],
 		[_('Reclaimable kernel slab'), mib(m.SReclaimable)],
 		[_('Dirty data'), mib(m.Dirty)],
 		[_('Swap used / total'), mib(usedSwap) + ' / ' + mib(m.SwapTotal)],
@@ -95,10 +96,10 @@ function memory(state) {
 function device(d) {
 	const size = n => mib(n, 1048576);
 	return E('div', {}, [
-		E('h4', {}, d.name + ' · ' + (d.active ? _('Active') : _('Inactive'))),
+		E('h4', {}, d.name + ' · ' + (d.active == null ? unavailable : d.active ? _('Active') : _('Inactive'))),
 		table([
 			[_('Logical capacity'), size(d.capacity)],
-			[_('Swap used'), mib(d.swapUsedKiB)],
+			[_('Swap used'), mib(d.active == null ? null : d.swapUsedKiB)],
 			[_('Original data'), size(d.original)],
 			[_('Compressed data'), size(d.compressed)],
 			[_('RAM allocated'), size(d.allocated)],
@@ -218,11 +219,12 @@ return view.extend({
 			return section(_('zram'), [E('p', {}, messages.zram_missing), ...cards]);
 
 		const active = devices.some(d => d.active);
+		const unknown = devices.some(d => d.active == null);
 		const used = devices.some(d => d.active && d.swapUsedKiB > 0);
 		const controls = [
-			['start', _('Start zram'), _('Start compressed RAM swap now?'), active],
-			['stop', _('Stop empty zram'), _('Deactivate zram if it holds no swap pages?'), !active || used],
-			['compact', _('Compact zram'), _('Compact zram memory? This may briefly increase CPU load.'), !active],
+			['start', _('Start zram'), _('Start compressed RAM swap now?'), active || unknown],
+			['stop', _('Stop empty zram'), _('Deactivate zram if it holds no swap pages?'), !active || used || unknown],
+			['compact', _('Compact zram'), _('Compact zram memory? This may briefly increase CPU load.'), !active || unknown],
 			[z.boot ? 'disable' : 'enable', z.boot ? _('Disable at boot') : _('Enable at boot'),
 				_('Change whether zram starts during boot?'), false]
 		];

@@ -39,12 +39,17 @@ function fields(text) {
 	return split(trim(text ?? ''), /\s+/);
 }
 
-function counters(text, names) {
+function counters(text, separator, names) {
 	const out = {};
-	for (let line in split(text, '\n')) {
-		const part = match(line, /^(\w+):?\s+([0-9]+)/);
-		if (part && index(names, part[1]) >= 0)
-			out[part[1]] = int(part[2]);
+	text = '\n' + text;
+	for (let name in names) {
+		const field = '\n' + name + separator;
+		const offset = index(text, field);
+		if (offset < 0)
+			continue;
+		const value = match(substr(text, offset + length(field), 24), /^[ \t]*([0-9]+)/);
+		if (value)
+			out[name] = int(value[1]);
 	}
 	return out;
 }
@@ -57,9 +62,11 @@ function swaps() {
 
 	const out = {};
 	for (let line in split(text, '\n')) {
-		const part = match(line, /^\/dev\/(zram[0-9]+)\s+\S+\s+\d+\s+([0-9]+)\s+(-?[0-9]+)/);
+		const part = match(line, /^\/dev\/(zram[0-9]+)\s+\S+\s+\d+\s+([0-9]+)\s+(-?[0-9]+)\s*$/);
 		if (part)
 			out[part[1]] = { used: int(part[2]), priority: int(part[3]) };
+		else if (match(line, /^\/dev\/zram[0-9]+(\s|$)/))
+			return null;
 	}
 	return out;
 }
@@ -73,6 +80,11 @@ function run(...argv) {
 
 // FULL
 function enabled() {
+	// OpenWrt's stock init script only has a static START link.
+	const script = read(init);
+	const start = match(script, /\nSTART=([0-9]+)\n/);
+	if (start && !match(script, /(^|\n)[ \t]*STOP[ \t]*=/))
+		return fs.readlink('/etc/rc.d/S' + start[1] + 'zram') != null;
 	return run(init, 'enabled') == 0;
 }
 
@@ -90,20 +102,21 @@ function zram() {
 			result[key] = config.get('system', section, options[key]) ?? '';
 	}
 
-	const active = swaps() ?? {};
-	for (let dev in devices()) {
+	const disks = devices();
+	const active = length(disks) ? swaps() : {};
+	for (let dev in disks) {
 		const capacity = read(dev + '/disksize');
 		if (capacity == null)
 			continue;
 
 		const name = substr(dev, length('/sys/block/'));
-		const swap = active[name];
+		const swap = active?.[name];
 		const stats = fields(read(dev + '/mm_stat'));
 		const io = fields(read(dev + '/io_stat'));
 		const algorithms = trim(read(dev + '/comp_algorithm') ?? '');
 
 		push(result.devices, {
-			name, active: !!swap, swapUsedKiB: swap?.used ?? 0, priority: swap?.priority ?? 0,
+			name, active: active == null ? null : !!swap, swapUsedKiB: swap?.used ?? 0, priority: swap?.priority ?? 0,
 			capacity: int(capacity), original: int(stats[0]), compressed: int(stats[1]),
 			allocated: int(stats[2]), limit: int(stats[3]), peak: int(stats[4]),
 			samePages: int(stats[5]), compactedPages: int(stats[6]), freedPages: int(io[3]),
@@ -120,43 +133,48 @@ function status() {
 	if (text == null)
 		return reply('proc_unavailable');
 
-	const memory = counters(text, [
+	const memory = counters(text, ':', [
 		'MemTotal', 'MemAvailable', 'MemFree', 'Cached', 'Buffers', 'SReclaimable',
 		'Dirty', 'SwapTotal', 'SwapFree', 'Shmem'
 	]);
+	if (!memory.MemTotal || memory.MemAvailable == null)
+		return reply('proc_unavailable');
 	const vmstat = read('/proc/vmstat');
 	const result = { ok: true, memory };
 	// FULL
 	result.zram = zram();
 	// END FULL
 	if (vmstat != null)
-		result.counters = counters(vmstat, ['oom_kill', 'pswpin', 'pswpout']);
+		result.counters = counters(vmstat, ' ', ['oom_kill', 'pswpin', 'pswpout']);
 	return result;
 }
 
-function uptime() {
-	return int(fields(read('/proc/uptime'))[0]);
-}
-
 function reclaim(args) {
+	if (type(args.mode) != 'string')
+		return reply('invalid_mode');
 	const value = { files: '1\n', slab: '2\n', all: '3\n' }[args.mode];
 	if (type(value) != 'string')
 		return reply('invalid_mode');
 	if (!fs.access(cache, 'w'))
 		return reply('cache_unavailable');
 
-	const now = uptime();
+	const now = match(read('/proc/uptime'), /^\d+/)?.[0];
 	const last = read(stamp);
-	const age = now - int(last);
-	if (last != null && match(last, /^\d+\s*$/) && age >= 0 && age < 15)
-		return { ok: false, code: 'cooldown', seconds: 15 - age };
+	if (now == null || (last == null ? fs.stat(stamp) : !match(last, /^\d+\n?$/)))
+		return reply('cooldown_unavailable');
+	const elapsed = int(now) - int(last);
+	if (last != null && elapsed >= 0 && elapsed < 15)
+		return { ok: false, code: 'cooldown', seconds: 15 - elapsed };
 
 	if (run('/bin/sync'))
 		return reply('sync_failed');
-	if (!write(cache, value))
+	const start = match(read('/proc/uptime'), /^\d+/)?.[0];
+	if (start == null || !write(stamp, start + '\n'))
+		return reply('cooldown_unavailable');
+	if (!write(cache, value)) {
+		fs.unlink(stamp);
 		return reply('reclaim_failed');
-
-	write(stamp, uptime() + '\n');
+	}
 	return reply('reclaimed', true);
 }
 
@@ -229,29 +247,16 @@ function algorithm_ok(name) {
 	return false;
 }
 
-function commit_settings(dir, values) {
-	// Keep UCI's staging directory private for this explicit settings change.
-	const command = ['/sbin/uci', '-q', '-t', dir];
-	for (let key in keys(options)) {
-		const option = 'system.@system[0].' + options[key];
-		if (values[key] != '') {
-			if (run(...command, 'set', option + '=' + values[key]))
-				return false;
-		}
-		else if (!run(...command, 'get', option) && run(...command, 'delete', option))
-			return false;
-	}
-	return !pending(cursor()) && !run(...command, 'commit', 'system');
-}
-
 function zram_settings(args) {
 	if (!fs.access(init, 'x'))
 		return reply('zram_missing');
 
-	const size = args.size ?? '';
-	const priority = args.priority ?? '';
-	const algorithm = args.algorithm ?? '';
-	const ram = counters(read('/proc/meminfo') ?? '', ['MemTotal']).MemTotal ?? 0;
+	const size = args.size;
+	const priority = args.priority;
+	const algorithm = args.algorithm;
+	if (type(size) != 'string' || type(priority) != 'string' || type(algorithm) != 'string')
+		return reply('invalid_request');
+	const ram = int(match(read('/proc/meminfo'), /^MemTotal:[ \t]+([0-9]+)/)?.[1]);
 	if (size != '' && (!decimal(size) || int(size) < 1 || int(size) > int(ram / 512)))
 		return reply('invalid_size');
 	if (priority != '' && (!decimal(priority) || int(priority) > 32767))
@@ -259,22 +264,34 @@ function zram_settings(args) {
 	if (!algorithm_ok(algorithm))
 		return reply('invalid_algorithm');
 
-	if (pending(cursor()))
+	if (pending(cursor()) || fs.stat('/var/run/uci/system'))
 		return reply('pending_settings');
-
-	const dir = fs.mkdtemp('/tmp/dvram-cleaner.XXXXXX');
-	if (!dir)
+	// Absolute-path UCI loads ignore all global deltas. Only these options are committed.
+	const path = '/etc/config/system';
+	const before = read(path);
+	const config = cursor();
+	if (before == null || !config.load(path))
 		return reply('settings_failed');
-	let saved = false;
-	try {
-		saved = commit_settings(dir, { size, priority, algorithm });
+	const section = config.get_first('system', 'system');
+	if (!section)
+		return reply('settings_failed');
+	let changed = false;
+	for (let key in keys(options)) {
+		const option = options[key];
+		const value = args[key];
+		if ((config.get('system', section, option) ?? '') == value)
+			continue;
+		if (!(value == '' ? config.delete('system', section, option) : config.set('system', section, option, value)))
+			return reply('settings_failed');
+		changed = true;
 	}
-	catch (error) {
-		saved = false;
+	if (changed) {
+		if (pending(cursor()) || fs.stat('/var/run/uci/system') || read(path) != before)
+			return reply('pending_settings');
+		if (!config.commit('system'))
+			return reply('settings_failed');
 	}
-	fs.unlink(dir + '/system');
-	fs.rmdir(dir);
-	return saved ? reply('settings_saved', true) : reply('settings_failed');
+	return reply('settings_saved', true);
 }
 
 // END FULL
@@ -292,7 +309,7 @@ function mutate(action) {
 	if (!fs.access('/var/lock') && !fs.mkdir('/var/lock', 0755))
 		return reply('lock_failed');
 
-	const lock = fs.open(lockfile, 'a', 0600);
+	const lock = fs.open(lockfile, 'ae', 0600);
 	if (!lock)
 		return reply('lock_failed');
 	let result;

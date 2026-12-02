@@ -116,6 +116,10 @@ try {
 	await waitFor("!document.body.innerText.includes('Run a one-time cache reclaim?')", 'Confirmation did not close');
 	await evaluate('(' + click + ")('Refresh', " + app + ')');
 	await waitFor(app + "?.innerText.includes('Available RAM') && !Array.from(" + app + ".querySelectorAll('button')).find(b => b.textContent.trim() === 'Refresh')?.disabled", 'Refresh did not complete');
+	await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
+	await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Second confirmation did not render');
+	await evaluate('(' + click + ")('Reclaim cache', document.querySelector('.modal'))");
+	await waitFor(app + "?.innerText.includes('The kernel accepted the cache reclaim request.')", 'Confirmed reclaim did not succeed');
 
 	if (screenshot) {
 		const image = await call('Page.captureScreenshot', { format: 'png' });
@@ -127,7 +131,7 @@ try {
 	if (errors.length)
 		throw new Error('Browser exceptions: ' + JSON.stringify(errors));
 	console.log(JSON.stringify({ browser: 'Chromium', luCI_view_rendered: true, refresh: true,
-		confirmation_cancel: true, unauthenticated_luci_uci_warnings: exceptions.length }));
+		confirmation_cancel: true, confirmation_reclaim: true, unauthenticated_luci_uci_warnings: exceptions.length }));
 }
 finally {
 	socket?.close();

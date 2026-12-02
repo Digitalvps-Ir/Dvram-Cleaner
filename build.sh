@@ -41,37 +41,57 @@ make -s -C "$work/luci-tools" jsmin po2lmo
 minify_js() {
 	if [ -n "${DVRAM_TERSER:-}" ]; then
 		node "$DVRAM_TERSER" "$1" --parse bare_returns=true \
-			--compress directives=false --mangle toplevel=true --output "$2"
+			--compress directives=false,toplevel=true,passes=3 --mangle toplevel=true --output "$2"
 	else
 		"$work/luci-tools/jsmin" < "$1" > "$2"
 	fi
 }
 
 strip_backend() {
+	local source="$1"
+	if [ -n "${DVRAM_TERSER:-}" ]; then
+		# The expanded format emits semicolons required by ucode. Do not apply JS rewrites.
+		source="$work/renamed.uc"
+		node "$DVRAM_TERSER" "$1" --mangle toplevel=true \
+			--format beautify=true,indent_level=0 --output "$source"
+		{
+			head -n 2 "$1"
+			sed '1d' "$source" | "$work/luci-tools/jsmin"
+			printf '\n'
+		} > "$2"
+		return
+	fi
 	awk '{
 		sub(/^[ \t]+/, "");
 		if (length($0) && ($0 !~ /^\/\// || $0 ~ /SPDX-License-Identifier/))
 			print;
-	}' "$1"
+	}' "$source" > "$2"
 }
 
 view="$work/app/www/luci-static/resources/view/dvram-cleaner.js"
 minify_js "$view" "$work/minified.js"
 mv "$work/minified.js" "$view"
 backend="$work/app/usr/libexec/rpcd/dvram-cleaner"
-strip_backend "$backend" > "$work/native.uc"
+strip_backend "$backend" "$work/native.uc"
 mv "$work/native.uc" "$backend"
 "$work/luci-tools/po2lmo" "$app/po/fa/dvram-cleaner.po" "$work/fa/usr/lib/lua/luci/i18n/dvram-cleaner.fa.lmo"
-chmod 0755 "$work/app/usr/libexec/rpcd/dvram-cleaner"
+for descriptor in "$work/app"/usr/share/*/*/*.json; do
+	tr -d '\n\t' < "$descriptor" > "$work/descriptor.json"
+	mv "$work/descriptor.json" "$descriptor"
+done
 
 pack() {
 	local stage="$1" package="$2" description="$3" deps="$4"
+	find "$stage" -type d -exec chmod 0755 {} +
+	find "$stage" -type f -exec chmod 0644 {} +
+	if [ -d "$stage/usr/libexec/rpcd" ]; then
+		chmod 0755 "$stage/usr/libexec/rpcd/"*
+	fi
 	unshare -r "$apk" mkpkg --compression deflate:9 --sign-key "$key" \
 		-F "$stage" -o "$work/$package-$version.apk" \
 		-I "name:$package" -I "version:$version" -I 'arch:noarch' \
 		-I 'license:GPL-2.0-only' -I "origin:$name" \
 		-I "description:$description" -I "depends:$deps"
-	mv "$work/$package-$version.apk" "$dist/"
 }
 
 pack "$work/app" "$name" "Dvram Cleaner for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs ucode-mod-uci uci"
@@ -86,8 +106,7 @@ awk '
 	$0 ~ /^[ \t]*\/\/ END FULL$/ { full=0; next }
 	!full { print }
 ' "$app/root/usr/libexec/rpcd/dvram-cleaner" > "$work/lite-source.uc"
-strip_backend "$work/lite-source.uc" > "$lite/usr/libexec/rpcd/dvram-cleaner-lite"
-chmod 0755 "$lite/usr/libexec/rpcd/dvram-cleaner-lite"
+strip_backend "$work/lite-source.uc" "$lite/usr/libexec/rpcd/dvram-cleaner-lite"
 cat > "$lite/usr/share/luci/menu.d/$lite_name.json" <<'JSON'
 {"admin/status/dvram-cleaner-lite":{"title":"Dvram Cleaner Lite","order":36,"action":{"type":"view","path":"dvram-cleaner-lite"},"depends":{"acl":["luci-app-dvram-cleaner-lite"]}}}
 JSON
@@ -100,9 +119,12 @@ pack "$lite" "$lite_name" "Dvram Cleaner Lite for OpenWrt LuCI" "luci-base rpcd 
 mkdir -p "$work/lite-fa/usr/lib/lua/luci/i18n"
 "$work/luci-tools/po2lmo" "$root/profiles/lite.fa.po" "$work/lite-fa/usr/lib/lua/luci/i18n/dvram-cleaner-lite.fa.lmo"
 pack "$work/lite-fa" "$lite_i18n" "Persian translation for Dvram Cleaner Lite" "$lite_name=$version"
-openssl pkey -in "$key" -pubout -out "$dist/dvram-cleaner-release.pem"
+openssl pkey -in "$key" -pubout -out "$work/dvram-cleaner-release.pem"
 (
-	cd "$dist"
+	cd "$work"
 	sha256sum "$name-$version.apk" "$translations-$version.apk" \
 		"$lite_name-$version.apk" "$lite_i18n-$version.apk" dvram-cleaner-release.pem > SHA256SUMS
+	sha256sum --quiet -c SHA256SUMS
 )
+mv "$work/"*.apk "$work/dvram-cleaner-release.pem" "$dist/"
+mv "$work/SHA256SUMS" "$dist/"
