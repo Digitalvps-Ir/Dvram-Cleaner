@@ -114,8 +114,10 @@ try {
 		await call('Network.enable', { maxPostDataSize: 16384 });
 	const url = origin + '/cgi-bin/luci/admin/status/' + route;
 	await call('Page.navigate', { url });
+	const resources = route === 'dvram-resources';
+	const app = resources ? "document.querySelector('#dvram-resources')" : "document.querySelector('#dvram-cleaner')";
 	const landing = await waitFor(
-		"document.querySelector('#dvram-cleaner') ? 'app' : document.querySelector('[name=luci_password]') ? 'login' : ''",
+		app + " ? 'app' : document.querySelector('[name=luci_password]') ? 'login' : ''",
 		'LuCI app or VM login did not render'
 	);
 	if (landing === 'login') {
@@ -123,90 +125,111 @@ try {
 		await evaluate("(function(){const p=document.querySelector('[name=luci_password]');p.value=" +
 			password + ";p.form.requestSubmit()})()");
 	}
-	const app = "document.querySelector('#dvram-cleaner')";
-	await waitFor(app + "?.innerText.includes('Available RAM')", 'Memory status did not render');
-	viewReady = true;
-	const click = "(label, scope = document) => Array.from(scope.querySelectorAll('button')).find(b => b.textContent.trim() === label)?.click()";
-	const ready = app + "?.innerText.includes('Available RAM') && !Array.from(" + app + ".querySelectorAll('button')).find(b => b.textContent.trim() === 'Refresh')?.disabled";
-	const clickApp = label => evaluate(`(${click})(${JSON.stringify(label)}, ${app})`);
-	const hide = 'Object.defineProperty(document, "hidden", { configurable: true, value: true })';
-	const show = 'delete document.hidden';
-
-	function assertRequests(phase, ...expected) {
-		const actual = requests.splice(0);
-		if (String(actual) !== String(expected))
-			throw new Error(`${phase}: expected RPC ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);
-		lifecycle[phase] = actual;
-	}
-
-	if (managed) {
-		assertRequests('visible_open', overview);
+	let outcome;
+	if (resources) {
+		await waitFor(app + "?.innerText.includes('Read resources')", 'Resource view did not render');
+		viewReady = true;
 		await delay(3500);
-		assertRequests('foreground_idle');
-		await evaluate(hide);
-		await clickApp('Refresh');
+		if (requests.length)
+			throw new Error('Resource view issued a request on open or while idle');
+		const read = app + '.querySelector("button")';
+		await evaluate('Object.defineProperty(document, "hidden", { configurable: true, value: true }); ' + read + '.click()');
 		await delay(350);
-		assertRequests('hidden_refresh');
-		await evaluate(show);
+		if (requests.length)
+			throw new Error('The hidden resource view issued a request');
+		await evaluate('delete document.hidden; ' + read + '.click(); ' + read + '.click()');
+		await waitFor(app + "?.innerText.includes('/overlay') && " + app + "?.innerText.includes('Available RAM')",
+			'Resource table did not update');
 		await delay(350);
-		assertRequests('visibility_return');
-
-		if (route === 'dvram-cleaner') {
-			await clickApp('Load zram details');
-			await waitFor(app + "?.innerText.includes('Install the official zram-swap package')", 'zram details did not load');
-			assertRequests('open_zram_details', 'status');
-			await clickApp('Hide zram details');
-			await waitFor(app + "?.innerText.includes('Load zram details')", 'zram details did not close');
-			assertRequests('close_zram_details');
-		}
+		if (String(requests) !== 'status')
+			throw new Error('Resource view performed unexpected RPC: ' + JSON.stringify(requests));
+		outcome = { lifecycle: { open: [], idle: [], hidden: [], duplicate_click: requests }, read_table: true };
 	}
-	await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
-	await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Confirmation did not render');
-	await evaluate('(' + click + ")('Cancel', document.querySelector('.modal'))");
-	await waitFor("!document.body.innerText.includes('Run a one-time cache reclaim?')", 'Confirmation did not close');
-	if (managed)
-		assertRequests('cancel_reclaim');
-	await evaluate(`(() => { (${click})('Refresh', ${app}); (${click})('Refresh', ${app}); })()`);
-	await waitFor(ready, 'Refresh did not complete');
-	if (managed)
-		assertRequests('duplicate_refresh', overview);
-	await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
-	await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Second confirmation did not render');
-	await evaluate('(' + click + ")('Reclaim cache', document.querySelector('.modal'))");
-	await waitFor(app + "?.innerText.includes('The kernel accepted the cache reclaim request.')", 'Confirmed reclaim did not succeed');
-	if (managed)
-		assertRequests('visible_reclaim', 'reclaim', overview);
+	else {
+		await waitFor(app + "?.innerText.includes('Available RAM')", 'Memory status did not render');
+		viewReady = true;
+		const click = "(label, scope = document) => Array.from(scope.querySelectorAll('button')).find(b => b.textContent.trim() === label)?.click()";
+		const ready = app + "?.innerText.includes('Available RAM') && !Array.from(" + app + ".querySelectorAll('button')).find(b => b.textContent.trim() === 'Refresh')?.disabled";
+		const clickApp = label => evaluate(`(${click})(${JSON.stringify(label)}, ${app})`);
+		const hide = 'Object.defineProperty(document, "hidden", { configurable: true, value: true })';
+		const show = 'delete document.hidden';
 
+		function assertRequests(phase, ...expected) {
+			const actual = requests.splice(0);
+			if (String(actual) !== String(expected))
+				throw new Error(`${phase}: expected RPC ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);
+			lifecycle[phase] = actual;
+		}
+
+		if (managed) {
+			assertRequests('visible_open', overview);
+			await delay(3500);
+			assertRequests('foreground_idle');
+			await evaluate(hide);
+			await clickApp('Refresh');
+			await delay(350);
+			assertRequests('hidden_refresh');
+			await evaluate(show);
+			await delay(350);
+			assertRequests('visibility_return');
+
+			if (route === 'dvram-cleaner') {
+				await clickApp('Load zram details');
+				await waitFor(app + "?.innerText.includes('Install the official zram-swap package')", 'zram details did not load');
+				assertRequests('open_zram_details', 'status');
+				await clickApp('Hide zram details');
+				await waitFor(app + "?.innerText.includes('Load zram details')", 'zram details did not close');
+				assertRequests('close_zram_details');
+			}
+		}
+		await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
+		await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Confirmation did not render');
+		await evaluate('(' + click + ")('Cancel', document.querySelector('.modal'))");
+		await waitFor("!document.body.innerText.includes('Run a one-time cache reclaim?')", 'Confirmation did not close');
+		if (managed)
+			assertRequests('cancel_reclaim');
+		await evaluate(`(() => { (${click})('Refresh', ${app}); (${click})('Refresh', ${app}); })()`);
+		await waitFor(ready, 'Refresh did not complete');
+		if (managed)
+			assertRequests('duplicate_refresh', overview);
+		await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
+		await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Second confirmation did not render');
+		await evaluate('(' + click + ")('Reclaim cache', document.querySelector('.modal'))");
+		await waitFor(app + "?.innerText.includes('The kernel accepted the cache reclaim request.')", 'Confirmed reclaim did not succeed');
+		if (managed)
+			assertRequests('visible_reclaim', 'reclaim', overview);
+
+		if (managed) {
+			await clickApp('Reclaim cache');
+			await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Hidden case confirmation did not render');
+			await evaluate(`(() => { (${click})('Reclaim cache', document.querySelector('.modal')); ${hide}; })()`);
+			await waitFor(app + "?.innerText.includes('Refresh to read memory statistics.')", 'Hidden action did not finish');
+			assertRequests('hide_during_reclaim', 'reclaim');
+
+			const { identifier } = await call('Page.addScriptToEvaluateOnNewDocument', { source: hide });
+			await call('Page.navigate', { url: url + '?dvram-test-hidden=1' });
+			await waitFor("location.search === '?dvram-test-hidden=1' && " + app + "?.innerText.includes('Refresh to read memory statistics.')", 'Hidden initial view did not render');
+			await delay(500);
+			assertRequests('hidden_open');
+			await call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+			await evaluate(show);
+			await clickApp('Refresh');
+			await waitFor(ready, 'Foreground resume refresh did not complete');
+			assertRequests('explicit_resume', overview);
+		}
+		outcome = { luCI_view_rendered: true, refresh: true, confirmation_cancel: true, confirmation_reclaim: true,
+			...(managed ? { lifecycle } : {}) };
+	}
 	if (screenshot) {
 		const image = await call('Page.captureScreenshot', { format: 'png' });
 		await writeFile(screenshot, Buffer.from(image.data, 'base64'));
-	}
-	if (managed) {
-		await clickApp('Reclaim cache');
-		await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Hidden case confirmation did not render');
-		await evaluate(`(() => { (${click})('Reclaim cache', document.querySelector('.modal')); ${hide}; })()`);
-		await waitFor(app + "?.innerText.includes('Refresh to read memory statistics.')", 'Hidden action did not finish');
-		assertRequests('hide_during_reclaim', 'reclaim');
-
-		const { identifier } = await call('Page.addScriptToEvaluateOnNewDocument', { source: hide });
-		await call('Page.navigate', { url: url + '?dvram-test-hidden=1' });
-		await waitFor("location.search === '?dvram-test-hidden=1' && " + app + "?.innerText.includes('Refresh to read memory statistics.')", 'Hidden initial view did not render');
-		await delay(500);
-		assertRequests('hidden_open');
-		await call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
-		await evaluate(show);
-		await clickApp('Refresh');
-		await waitFor(ready, 'Foreground resume refresh did not complete');
-		assertRequests('explicit_resume', overview);
 	}
 	// Stock LuCI may request uci/get before the isolated guest's login completes.
 	const errors = exceptions.filter(e => e.viewReady || !e.url?.includes('/luci.js') ||
 		!e.reason?.includes('RPC call to uci/get failed with error -32002: Access denied'));
 	if (errors.length)
 		throw new Error('Browser exceptions: ' + JSON.stringify(errors));
-	console.log(JSON.stringify({ browser: 'Chromium', luCI_view_rendered: true, refresh: true,
-		confirmation_cancel: true, confirmation_reclaim: true, unauthenticated_luci_uci_warnings: exceptions.length,
-		...(managed ? { lifecycle } : {}) }));
+	console.log(JSON.stringify({ browser: 'Chromium', unauthenticated_luci_uci_warnings: exceptions.length, ...outcome }));
 }
 finally {
 	socket?.close();

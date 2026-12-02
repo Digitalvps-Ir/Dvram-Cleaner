@@ -1,0 +1,84 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-only
+
+import * as fs from 'fs';
+
+function fields(text) {
+	return split(trim(text ?? ''), /\s+/);
+}
+
+function mounts() {
+	const result = {};
+	for (let line in split(fs.readfile('/proc/self/mountinfo', 32768) ?? '', '\n')) {
+		const separator = index(line, ' - ');
+		if (separator < 0)
+			continue;
+		const left = split(substr(line, 0, separator), ' ');
+		const path = left[4];
+		if (index(['/', '/overlay', '/tmp', '/rom'], path) < 0)
+			continue;
+		result[path] = { path, device: left[2], type: split(substr(line, separator + 3), ' ')[0],
+			readonly: index(split(left[5] ?? '', ','), 'ro') >= 0 };
+	}
+	return result;
+}
+
+function sizes(volumes) {
+	const paths = [];
+	for (let volume in volumes)
+		if (match(volume.type, /^(overlay|tmpfs|ramfs|squashfs|erofs|ext[234]|f2fs|jffs2|ubifs|btrfs|vfat|exfat|ntfs3|xfs)$/))
+			push(paths, volume.path);
+	if (!length(paths))
+		return {};
+	// Paths come from the fixed mount allowlist. One df call reads filesystem counters.
+	const pipe = fs.popen('exec /bin/df -Pk ' + join(' ', paths) + ' 2>/dev/null', 'r');
+	if (!pipe)
+		return {};
+	const output = pipe.read('all');
+	pipe.close();
+	const result = {};
+	for (let line in split(output ?? '', '\n')) {
+		const row = match(line, /\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+[0-9]+%\s+(\S+)$/);
+		if (row && index(paths, row[4]) >= 0)
+			result[row[4]] = { totalKiB: int(row[1]), usedKiB: int(row[2]), availableKiB: int(row[3]) };
+	}
+	return result;
+}
+
+function pressure(path) {
+	const value = match(fs.readfile(path, 256), /^some avg10=([0-9.]+)/)?.[1];
+	return value == null ? null : +value;
+}
+
+function io(volume) {
+	if (!match(volume?.device, /^[0-9]+:[0-9]+$/))
+		return null;
+	const stat = fields(fs.readfile('/sys/dev/block/' + volume.device + '/stat', 512));
+	if (!match(stat[2], /^[0-9]+$/) || !match(stat[6], /^[0-9]+$/))
+		return null;
+	return { readKiB: int(stat[2]) / 2, writtenKiB: int(stat[6]) / 2 };
+}
+
+function status() {
+	const available = mounts();
+	const writable = available['/overlay'] ?? available['/'];
+	const targets = { writable, temporary: available['/tmp'], firmware: available['/rom'] };
+	const info = sizes(filter(values(targets), value => value != null));
+	const volumes = {};
+	for (let role in keys(targets)) {
+		const mount = targets[role];
+		if (mount)
+			volumes[role] = { path: mount.path, type: mount.type, readonly: mount.readonly, ...(info[mount.path] ?? {}) };
+	}
+	const ram = match(fs.readfile('/proc/meminfo', 4096), /\nMemAvailable:\s+([0-9]+)/)?.[1];
+	return { ok: length(keys(volumes)) > 0, volumes, io: io(writable),
+		memoryAvailableKiB: ram == null ? null : int(ram),
+		memoryPressure: pressure('/proc/pressure/memory'), ioPressure: pressure('/proc/pressure/io') };
+}
+
+if (ARGV[0] == 'list')
+	print('{"status":{}}\n');
+else if (ARGV[0] == 'call' && ARGV[1] == 'status')
+	printf('%J\n', status());
+else
+	exit(1);

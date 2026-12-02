@@ -6,6 +6,7 @@
 |---|---|---|
 | **Lite** | نمایش RAM قابل‌استفاده، RAM کل، کش، Swap و OOM. پاک‌سازی دستی کش فایل، slab یا هردو. | **Status → Dvram Cleaner Lite** |
 | **Full** | قابلیت‌های Lite و اطلاعات کامل، تنظیمات و کنترل‌های zram. نام بسته و مسیر نسخهٔ 1.0 برای ارتقای مستقیم حفظ شده است. | **Status → Dvram Cleaner** |
+| **Dvram Resources** | خواندن درخواستی فضای فلش، `/tmp`، فریمور و شمارنده‌های I/O در صورت پشتیبانی کرنل. بستهٔ مستقل اختیاری و فقط‌خواندنی است. | **Status → Dvram Resources** |
 
 ## رفتار نصب و اجرا
 
@@ -29,19 +30,19 @@ cp /etc/apk/keys/* "$work/"
 cp /tmp/dvram-cleaner-release.pem "$work/"
 
 # Lite، نسخهٔ پیشنهادی برای کمترین حجم
-apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-lite-1.3.0-r1.apk
+apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-lite-1.4.0-r1.apk
 
 # ترجمهٔ فارسی Lite، اختیاری
-apk --keys-dir "$work" add /tmp/luci-i18n-dvram-cleaner-lite-fa-1.3.0-r1.apk
+apk --keys-dir "$work" add /tmp/luci-i18n-dvram-cleaner-lite-fa-1.4.0-r1.apk
 
 # پس از نصب موفق و در زمان مناسب برای نشست‌های LuCI
 /etc/init.d/rpcd reload
 ```
 
-برای Full، فایل‌ها به‌ترتیب `luci-app-dvram-cleaner-1.3.0-r1.apk` و `luci-i18n-dvram-cleaner-fa-1.3.0-r1.apk` هستند. اگر از قبل ترجمهٔ فارسی نصب است، در هر دو نسخهٔ Full و Lite بستهٔ اصلی و ترجمهٔ جدید را در **یک دستور** به APK بدهید تا هم‌زمان ارتقا پیدا کنند. نمونهٔ زیر برای Full است.
+برای Full، فایل‌ها به‌ترتیب `luci-app-dvram-cleaner-1.4.0-r1.apk` و `luci-i18n-dvram-cleaner-fa-1.4.0-r1.apk` هستند. اگر از قبل ترجمهٔ فارسی نصب است، در هر دو نسخهٔ Full و Lite بستهٔ اصلی و ترجمهٔ جدید را در **یک دستور** به APK بدهید تا هم‌زمان ارتقا پیدا کنند. نمونهٔ زیر برای Full است.
 
 ~~~sh
-apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-1.3.0-r1.apk /tmp/luci-i18n-dvram-cleaner-fa-1.3.0-r1.apk
+apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-1.4.0-r1.apk /tmp/luci-i18n-dvram-cleaner-fa-1.4.0-r1.apk
 /etc/init.d/rpcd reload
 ~~~
 
@@ -49,17 +50,21 @@ Lite نام بستهٔ جداگانه دارد. برای کمینه‌کردن �
 
 کلیدهای رسمی و کلید عمومی انتشار در یک پوشهٔ موقت استفاده می‌شوند. تنظیمات اعتماد دائمی APK تغییر نمی‌کنند. ترجمه فقط رشته‌های افزونه را اضافه می‌کند و انتخاب زبان به تنظیمات LuCI وابسته است.
 
+برای پنل مستقل منابع، بستهٔ `luci-app-dvram-resources-1.4.0-r1.apk` و در صورت نیاز `luci-i18n-dvram-resources-fa-1.4.0-r1.apk` را با همان کلید عمومی نصب کنید. بعد از ثبت RPC، صفحهٔ **Status → Dvram Resources** باز می‌شود. برای گرفتن یک نمونه، **Read resources** را بزنید. صفر فضای قابل‌نوشتن در ردیف SquashFS `/rom` رفتار طبیعی فریمور فقط‌خواندنی است. ظرفیت `/tmp` سقف فایل‌سیستم موقت و مقدار مصرف‌شده سهم فعلی آن است.
+
 ## ساخت و تست
 
 ```sh
 # اختیاری، همان کوچک‌ساز محیط ساخت انتشار
 npm install --prefix /path/to/host-tools --no-audit --no-fund terser@5.51.4
 export DVRAM_TERSER=/path/to/host-tools/node_modules/terser/bin/terser
+# اختیاری، Deflate فشرده‌تر روی میزبان ساخت
+export DVRAM_ZOPFLI=/path/to/zopfli
 
 sh build.sh /path/to/official-openwrt-sdk /path/to/luci-source /path/to/signing-key.pem
 
 python3 tests/live.py --edition lite --managed-ui --image /path/to/openwrt-x86-64-squashfs.img \
-  --package dist/luci-app-dvram-cleaner-lite-1.3.0-r1.apk \
+  --package dist/luci-app-dvram-cleaner-lite-1.4.0-r1.apk \
   --key dist/dvram-cleaner-release.pem --output /tmp/dvram-lite-result.json
 
 python3 tests/compare.py --image /path/to/openwrt-x86-64-squashfs.img \
@@ -67,9 +72,13 @@ python3 tests/compare.py --image /path/to/openwrt-x86-64-squashfs.img \
   --candidate dist/luci-app-dvram-cleaner-1.3.0-r1.apk \
   --candidate-method status_summary \
   --key dist/dvram-cleaner-release.pem --cost-probe /path/to/status-cost
+
+python3 tests/resources.py --image /path/to/openwrt-x86-64-squashfs.img \
+  --package dist/luci-app-dvram-resources-1.4.0-r1.apk \
+  --key dist/dvram-cleaner-release.pem --output /tmp/dvram-resources-result.json
 ```
 
-ساخت روی WSL از ابزار بسته‌بندی SDK رسمی OpenWrt 25.12.6، ابزارهای LuCI و در صورت تعیین متغیر میزبان از Terser استفاده می‌کند. حالت بدون Terser از jsmin رسمی LuCI برای رابط استفاده می‌کند. تولید APK به user namespace محلی نیاز دارد. تست QEMU با یک دیسک QCOW جدا و شبکهٔ محدود به میزبان انجام می‌شود. اجرای تست کامل از `--zram-packages`، `--pageout`، `--cost-probe`، `--browser` و برای ARM64 از `--qemu` و `--arm-uefi` پشتیبانی می‌کند. [گزارش انتشار 1.3.0](docs/RELEASE-1.3.0.fa.md)
+ساخت روی WSL از ابزار بسته‌بندی SDK رسمی OpenWrt 25.12.6، ابزارهای LuCI و در صورت تعیین متغیر میزبان از Terser استفاده می‌کند. حالت بدون Terser از jsmin رسمی LuCI برای رابط استفاده می‌کند. تولید APK به user namespace محلی نیاز دارد. تست QEMU با یک دیسک QCOW جدا و شبکهٔ محدود به میزبان انجام می‌شود. اجرای تست کامل از `--zram-packages`، `--pageout`، `--cost-probe`، `--browser` و برای ARM64 از `--qemu` و `--arm-uefi` پشتیبانی می‌کند. [گزارش انتشار 1.4.0](docs/RELEASE-1.4.0.fa.md)
 
 ## رفرنس طراحی
 

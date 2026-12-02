@@ -1,0 +1,1 @@
+{"admin/status/dvram-resources":{"title":"Dvram Resources","order":37,"action":{"type":"view","path":"dvram-resources"},"depends":{"acl":["luci-app-dvram-resources"]}}}

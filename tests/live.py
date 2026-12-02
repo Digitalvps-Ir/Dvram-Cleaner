@@ -128,11 +128,12 @@ class Guest:
         finally:
             del self.blobs[path]
 
-    def rpc(self, method: str, data: dict | None = None) -> dict:
-        cmd = f"ubus call {UBUS} {method} {shlex.quote(json.dumps(data or {}, separators=(',', ':')))}"
+    def rpc(self, method: str, data: dict | None = None, target: str | None = None) -> dict:
+        obj = target or UBUS
+        cmd = f"ubus call {obj} {method} {shlex.quote(json.dumps(data or {}, separators=(',', ':')))}"
         out, rc = self.run(cmd, check=False)
         if rc:
-            fallback, _ = self.run(f"/usr/libexec/rpcd/{UBUS} call {method} </dev/null", check=False)
+            fallback, _ = self.run(f"/usr/libexec/rpcd/{obj} call {method} </dev/null", check=False)
             raise RuntimeError(f"ubus {method} failed ({rc}): {out}\n{fallback}")
         start = out.find("\n{")
         if start < 0:

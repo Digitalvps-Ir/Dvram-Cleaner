@@ -136,60 +136,60 @@ return view.extend({
 	},
 
 	render(state) {
-		this.state = state;
-		this.zramOpen = false;
-		this.allowed = L.hasViewPermission() === true;
-		this.root = E('div', { id: 'dvram-cleaner' });
-		this.paint();
-		return this.root;
+		this.dashboardState = state;
+		this.dashboardZramOpen = false;
+		this.dashboardAllowed = L.hasViewPermission() === true;
+		this.dashboardRoot = E('div', { id: 'dvram-cleaner' });
+		this.dashboardPaint();
+		return this.dashboardRoot;
 	},
 
-	paint() {
-		dom.content(this.root, [
+	dashboardPaint() {
+		dom.content(this.dashboardRoot, [
 			E('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:.5em' }, [
-				E('h2', {}, _('Dvram Cleaner')), button(_('Refresh'), () => this.update(), this.busy)
+				E('h2', {}, _('Dvram Cleaner')), button(_('Refresh'), () => this.dashboardUpdate(), this.dashboardBusy)
 			]),
-			E('div', { 'aria-live': 'polite' }, this.notice
-				? E('div', { class: 'alert-message ' + (this.notice.ok ? 'success' : 'warning') }, this.notice.text) : []),
-			...(this.state?.ok ? [memory(this.state), this.cachePanel(), this.zramPanel()]
-				: [E('p', {}, this.state === undefined ? _('Refresh to read memory statistics.')
+			E('div', { 'aria-live': 'polite' }, this.dashboardNotice
+				? E('div', { class: 'alert-message ' + (this.dashboardNotice.ok ? 'success' : 'warning') }, this.dashboardNotice.text) : []),
+			...(this.dashboardState?.ok ? [memory(this.dashboardState), this.dashboardCachePanel(), this.dashboardZramPanel()]
+				: [E('p', {}, this.dashboardState === undefined ? _('Refresh to read memory statistics.')
 					: _('Memory statistics could not be loaded.'))])
 		]);
 	},
 
-	async update(action) {
-		if (this.busy || document.hidden || !this.root.isConnected || (action && !this.allowed))
+	async dashboardUpdate(action) {
+		if (this.dashboardBusy || document.hidden || !this.dashboardRoot.isConnected || (action && !this.dashboardAllowed))
 			return;
-		this.busy = true;
-		this.notice = null;
-		this.paint();
+		this.dashboardBusy = true;
+		this.dashboardNotice = null;
+		this.dashboardPaint();
 		if (action) {
 			try {
 				const result = await action();
 				const text = result?.code === 'cooldown'
 					? _('Please wait %s seconds before reclaiming cache again.').format(result.seconds)
 					: messages[result?.code] || _('The result could not be verified. Check the current state before retrying.');
-				this.notice = { ok: result?.ok === true, text };
+				this.dashboardNotice = { ok: result?.ok === true, text };
 			}
 			catch {
-				this.notice = { ok: false, text: _('The request was interrupted. Check the current state before retrying.') };
+				this.dashboardNotice = { ok: false, text: _('The request was interrupted. Check the current state before retrying.') };
 			}
 		}
 		try {
-			this.state = document.hidden || !this.root.isConnected ? undefined
-				: await (this.zramOpen ? status() : summary());
+			this.dashboardState = document.hidden || !this.dashboardRoot.isConnected ? undefined
+				: await (this.dashboardZramOpen ? status() : summary());
 		}
 		catch {
-			this.state = null;
-			if (!this.notice)
-				this.notice = { ok: false, text: _('Could not refresh memory statistics.') };
+			this.dashboardState = null;
+			if (!this.dashboardNotice)
+				this.dashboardNotice = { ok: false, text: _('Could not refresh memory statistics.') };
 		}
-		this.busy = false;
-		if (this.root.isConnected)
-			this.paint();
+		this.dashboardBusy = false;
+		if (this.dashboardRoot.isConnected)
+			this.dashboardPaint();
 	},
 
-	action(label, description, invoke, disabled = false, primary = false) {
+	dashboardAction(label, description, invoke, disabled = false, primary = false) {
 		return button(label, () => {
 			ui.showModal(label, [
 				description ? E('p', {}, description) : null,
@@ -197,14 +197,14 @@ return view.extend({
 					button(_('Cancel'), () => ui.hideModal()), ' ',
 					button(label, () => {
 						ui.hideModal();
-						return this.update(invoke);
+						return this.dashboardUpdate(invoke);
 					}, false, true)
 				])
 			]);
-		}, disabled || this.busy || !this.allowed, primary);
+		}, disabled || this.dashboardBusy || !this.dashboardAllowed, primary);
 	},
 
-	cachePanel() {
+	dashboardCachePanel() {
 		const mode = options([
 			['all', _('File cache and reclaimable slab')],
 			['files', _('File cache only')],
@@ -213,21 +213,21 @@ return view.extend({
 		mode.setAttribute('aria-label', _('Cache type'));
 		return section(_('Manual cache reclaim'), [
 			E('p', {}, _('Writes pending data before asking the kernel to release the selected cache. Rebuilding cache may temporarily increase disk I/O.')),
-			buttons([mode, this.action(_('Reclaim cache'), _('Run a one-time cache reclaim?'), () => reclaim(mode.value), false, true)])
+			buttons([mode, this.dashboardAction(_('Reclaim cache'), _('Run a one-time cache reclaim?'), () => reclaim(mode.value), false, true)])
 		]);
 	},
 
-	zramPanel() {
-		const toggle = button(this.zramOpen ? _('Hide zram details') : _('Load zram details'), () => {
-			if (document.hidden || !this.root.isConnected)
+	dashboardZramPanel() {
+		const toggle = button(this.dashboardZramOpen ? _('Hide zram details') : _('Load zram details'), () => {
+			if (document.hidden || !this.dashboardRoot.isConnected)
 				return;
-			this.zramOpen = !this.zramOpen;
-			if (this.zramOpen)
-				return this.update();
-			delete this.state.zram;
-			this.paint();
-		}, this.busy);
-		const z = this.state.zram;
+			this.dashboardZramOpen = !this.dashboardZramOpen;
+			if (this.dashboardZramOpen)
+				return this.dashboardUpdate();
+			delete this.dashboardState.zram;
+			this.dashboardPaint();
+		}, this.dashboardBusy);
+		const z = this.dashboardState.zram;
 		if (!z)
 			return section(_('zram'), [toggle]);
 		const devices = z.devices || [];
@@ -251,13 +251,13 @@ return view.extend({
 			E('p', {}, z.boot ? _('Starts at boot') : _('Starts on demand')),
 			...cards,
 			buttons(controls.map(([command, label, description, disabled]) =>
-				this.action(label, description, () => control(command), disabled, command === 'start'))),
+				this.dashboardAction(label, description, () => control(command), disabled, command === 'start'))),
 			used ? E('p', {}, _('Stop becomes available when zram holds no swap pages.')) : null,
-			this.zramSettings(z, devices)
+			this.dashboardZramSettings(z, devices)
 		]);
 	},
 
-	zramSettings(z, devices) {
+	dashboardZramSettings(z, devices) {
 		const choices = new Set(['lzo']);
 		for (const d of devices)
 			for (const value of (d.algorithms || '').replace(/[\[\]]/g, '').split(/\s+/))
@@ -268,12 +268,12 @@ return view.extend({
 		const number = (value, placeholder, min, max) => E('input', {
 			class: 'cbi-input-text', type: 'number', step: '1', min, max, placeholder, value
 		});
-		const size = number(z.size, _('Automatic'), 1, Math.floor(this.state.memory.MemTotal / 512));
+		const size = number(z.size, _('Automatic'), 1, Math.floor(this.dashboardState.memory.MemTotal / 512));
 		const priority = number(z.priority, '100', 0, 32767);
 		const algorithm = options([['', _('Default (LZO)')], ...Array.from(choices, name => [name, name])]);
 		algorithm.value = z.algorithm || '';
 
-		const save = this.action(_('Save zram settings'), _('Save these options for the next start?'),
+		const save = this.dashboardAction(_('Save zram settings'), _('Save these options for the next start?'),
 			() => settings(size.value, algorithm.value, priority.value), false, true);
 		save.addEventListener('click', event => {
 			if (!size.reportValidity() || !priority.reportValidity())
