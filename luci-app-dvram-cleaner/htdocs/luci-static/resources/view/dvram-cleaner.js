@@ -10,6 +10,7 @@ function method(name, ...params) {
 }
 
 const status = method('status');
+const summary = method('status_summary');
 const reclaim = method('reclaim', 'mode');
 const control = method('zram_action', 'action');
 const settings = method('zram_settings', 'size', 'algorithm', 'priority');
@@ -131,11 +132,12 @@ return view.extend({
 	handleReset: null,
 
 	load() {
-		return status().catch(() => null);
+		return document.hidden ? undefined : summary().catch(() => null);
 	},
 
 	render(state) {
 		this.state = state;
+		this.zramOpen = false;
 		this.allowed = L.hasViewPermission() === true;
 		this.root = E('div', { id: 'dvram-cleaner' });
 		this.paint();
@@ -150,12 +152,13 @@ return view.extend({
 			E('div', { 'aria-live': 'polite' }, this.notice
 				? E('div', { class: 'alert-message ' + (this.notice.ok ? 'success' : 'warning') }, this.notice.text) : []),
 			...(this.state?.ok ? [memory(this.state), this.cachePanel(), this.zramPanel()]
-				: [E('p', {}, _('Memory statistics could not be loaded.'))])
+				: [E('p', {}, this.state === undefined ? _('Refresh to read memory statistics.')
+					: _('Memory statistics could not be loaded.'))])
 		]);
 	},
 
 	async update(action) {
-		if (this.busy || (action && !this.allowed))
+		if (this.busy || document.hidden || !this.root.isConnected || (action && !this.allowed))
 			return;
 		this.busy = true;
 		this.notice = null;
@@ -173,14 +176,17 @@ return view.extend({
 			}
 		}
 		try {
-			this.state = await status();
+			this.state = document.hidden || !this.root.isConnected ? undefined
+				: await (this.zramOpen ? status() : summary());
 		}
 		catch {
+			this.state = null;
 			if (!this.notice)
 				this.notice = { ok: false, text: _('Could not refresh memory statistics.') };
 		}
 		this.busy = false;
-		this.paint();
+		if (this.root.isConnected)
+			this.paint();
 	},
 
 	action(label, description, invoke, disabled = false, primary = false) {
@@ -212,11 +218,22 @@ return view.extend({
 	},
 
 	zramPanel() {
+		const toggle = button(this.zramOpen ? _('Hide zram details') : _('Load zram details'), () => {
+			if (document.hidden || !this.root.isConnected)
+				return;
+			this.zramOpen = !this.zramOpen;
+			if (this.zramOpen)
+				return this.update();
+			delete this.state.zram;
+			this.paint();
+		}, this.busy);
 		const z = this.state.zram;
+		if (!z)
+			return section(_('zram'), [toggle]);
 		const devices = z.devices || [];
 		const cards = devices.map(device);
 		if (!z.installed)
-			return section(_('zram'), [E('p', {}, messages.zram_missing), ...cards]);
+			return section(_('zram'), [toggle, E('p', {}, messages.zram_missing), ...cards]);
 
 		const active = devices.some(d => d.active);
 		const unknown = devices.some(d => d.active == null);
@@ -230,6 +247,7 @@ return view.extend({
 		];
 
 		return section(_('zram'), [
+			toggle,
 			E('p', {}, z.boot ? _('Starts at boot') : _('Starts on demand')),
 			...cards,
 			buttons(controls.map(([command, label, description, disabled]) =>

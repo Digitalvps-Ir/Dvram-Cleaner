@@ -172,28 +172,31 @@ def parse_measure(out: str, key: str) -> int:
 
 def output_snapshot(vm: Guest) -> str:
     out, _ = vm.run("printf 'STATE_BEGIN\\n'; hostname; find /etc/config -type f | sort | "
-                    "xargs sha256sum; cat /proc/swaps; printf 'STATE_END\\n'")
+                    "xargs sha256sum; cat /proc/swaps; ip -4 route show; ls -l /etc/rc.d; printf 'STATE_END\\n'")
     return out.split("\nSTATE_BEGIN\n", 1)[1].split("\nSTATE_END", 1)[0]
 
 
-def access_checks(vm: Guest) -> dict:
+def access_checks(vm: Guest, read_methods: list[str]) -> dict:
     def call(token, obj, method, args):
         p = {"jsonrpc": "2.0", "id": 1, "method": "call", "params": [token, obj, method, args]}
         with vm.http("/ubus", p) as response:
             return json.load(response)
 
     no_session = "0"*32
-    denied = call(no_session, UBUS, "status", {})
-    assert denied.get("result") == [6] or denied.get("error"), denied
+    for method in read_methods:
+        denied = call(no_session, UBUS, method, {})
+        assert denied.get("result") == [6] or denied.get("error"), denied
 
     out, _ = vm.run("ubus call session create '{\"timeout\":120}'")
     token = re.search(r'"ubus_rpc_session"\s*:\s*"([0-9a-f]{32})"', out).group(1)
-    scopes = {"ubus_rpc_session": token, "scope": "ubus", "objects": [[UBUS, "status"]]}
+    scopes = {"ubus_rpc_session": token, "scope": "ubus", "objects": [[UBUS, method] for method in read_methods]}
     vm.run("ubus call session grant " + shlex.quote(json.dumps(scopes)))
-    assert call(token, UBUS, "status", {}).get("result", [None])[0] == 0
+    for method in read_methods:
+        assert call(token, UBUS, method, {}).get("result", [None])[0] == 0
     denied = call(token, UBUS, "reclaim", {"mode": "all"})
     assert denied.get("result") == [6] or denied.get("error"), denied
-    return {"anonymous_denied": True, "read_grant_status_allowed": True, "read_grant_write_denied": True}
+    return {"anonymous_denied": True, "read_grant_status_allowed": True, "read_grant_write_denied": True,
+            "read_methods_verified": read_methods}
 
 
 def stage_source(vm: Guest) -> None:
@@ -307,6 +310,7 @@ def main() -> None:
     parser.add_argument("--qemu", default="qemu-system-x86_64")
     parser.add_argument("--arm-uefi", type=Path)
     parser.add_argument("--browser", type=Path)
+    parser.add_argument("--managed-ui", action="store_true", help="Verify idle browser traces and the Full summary RPC")
     parser.add_argument("--edition", choices=["full", "lite"], default="full")
     parser.add_argument("--skip-faults", action="store_true", help="Use with the historical shell-RPC package")
     parser.add_argument("--pageout", type=Path)
@@ -316,6 +320,7 @@ def main() -> None:
     if args.upgrade_translation and not (args.upgrade_from and args.translation):
         parser.error("--upgrade-translation requires --upgrade-from and --translation")
     lite = args.edition == "lite"
+    summary = args.managed_ui and not lite
     UBUS = "dvram-cleaner-lite" if lite else "dvram-cleaner"
     app_name = "luci-app-" + UBUS
     translation_name = "luci-i18n-" + UBUS + "-fa"
@@ -369,7 +374,8 @@ def main() -> None:
             vm.run(f"/usr/libexec/rpcd/{UBUS} list && /etc/init.d/rpcd reload && sleep 1 && ubus list {UBUS} | grep -qx {UBUS}",
                    timeout=30)
             assert pre == output_snapshot(vm), "Install changed UCI configuration, host name or swap."
-            evidence["unchanged_on_install"] = ["hostname", "/etc/config manifest", "/proc/swaps"]
+            evidence["unchanged_on_install"] = ["hostname", "/etc/config manifest", "/proc/swaps",
+                                                "IPv4 routes", "boot service links"]
             space, _ = vm.run("printf 'USED=%s\\n' \"$(df -k /overlay | awk 'END {print $3}')\"")
             evidence["overlay_used_delta_kib"] = parse_measure(space, "USED") - used_before
             db, _ = vm.run("printf 'DB=%s\\n' \"$(du -sk /overlay/upper/lib/apk/db 2>/dev/null | awk '{print $1+0}'; true)\"")
@@ -385,8 +391,16 @@ def main() -> None:
                 assert '"status"' in methods and '"reclaim"' in methods and "zram_action" not in methods, methods
             else:
                 assert not initial["zram"]["installed"]
+            if summary:
+                overview = vm.rpc("status_summary")
+                assert overview["ok"] and "zram" not in overview
+                assert overview["memory"]["MemTotal"] == initial["memory"]["MemTotal"]
+                evidence["summary_has_no_zram_payload"] = True
             evidence["initial_status"] = initial
-            evidence["access"] = access_checks(vm)
+            evidence["access"] = access_checks(vm, ["status", "status_summary"] if summary else ["status"])
+            if args.managed_ui:
+                vm.run("test ! -e /var/run/dvram-cleaner.last && test ! -e /var/lock/dvram-cleaner.lock")
+                evidence["read_only_creates_no_lock_or_stamp"] = True
             with vm.http(f"/luci-static/resources/view/{UBUS}.js") as response:
                 script = response.read()
             assert b"dvram-cleaner" in script and b"setInterval" not in script
@@ -401,7 +415,8 @@ def main() -> None:
                 if args.screenshot:
                     browser.append(str(args.screenshot))
                 result = subprocess.run(browser, capture_output=True, text=True, timeout=60,
-                                        env={**os.environ, "DVRAM_TEST_PASSWORD": secret, "DVRAM_TEST_ROUTE": UBUS})
+                                        env={**os.environ, "DVRAM_TEST_PASSWORD": secret, "DVRAM_TEST_ROUTE": UBUS,
+                                             "DVRAM_TEST_MANAGED": "1" if args.managed_ui else "0"})
                 if result.returncode:
                     raise RuntimeError(result.stderr)
                 evidence["browser"] = json.loads(result.stdout)
@@ -424,12 +439,16 @@ def main() -> None:
             if args.cost_probe:
                 vm.put(args.cost_probe.read_bytes(), "/tmp/status-cost")
                 vm.run("chmod 0755 /tmp/status-cost")
-                sample, _ = vm.run(f"/tmp/status-cost /usr/libexec/rpcd/{UBUS}")
-                evidence["status_worker_cost_25_calls"] = {
-                    "mean_cpu_us": parse_measure(sample, "CPU_US"),
-                    "mean_elapsed_us": parse_measure(sample, "WALL_US"),
-                    "peak_rss_kib": parse_measure(sample, "PEAK_KIB")
-                }
+
+                def worker_cost(method):
+                    sample, _ = vm.run(f"/tmp/status-cost /usr/libexec/rpcd/{UBUS} {method}")
+                    return {"mean_cpu_us": parse_measure(sample, "CPU_US"),
+                            "mean_elapsed_us": parse_measure(sample, "WALL_US"),
+                            "peak_rss_kib": parse_measure(sample, "PEAK_KIB")}
+
+                evidence["status_worker_cost_25_calls"] = worker_cost("")
+                if summary:
+                    evidence["summary_worker_cost_25_calls"] = worker_cost("status_summary")
             if args.package and not args.skip_faults:
                 vm.put((ROOT / "tests/cache-faults.sh").read_bytes(), "/tmp/cache-faults.sh")
                 faults, _ = vm.run(f"sh /tmp/cache-faults.sh {UBUS}", timeout=30)
@@ -442,6 +461,9 @@ def main() -> None:
             vm.run(f"test -z \"$(pidof {UBUS} 2>/dev/null)\"")
             evidence["no_resident_process_after_requests"] = True
             evidence["zram"] = zram_checks(vm, args.zram_packages, args.pageout) if args.zram_packages else "not exercised"
+            if summary and args.zram_packages and args.cost_probe:
+                evidence["workers_with_zram_installed"] = {
+                    "full": worker_cost("status"), "summary": worker_cost("status_summary")}
             if args.package:
                 command = f"apk --no-network del {app_name}"
                 if args.translation:

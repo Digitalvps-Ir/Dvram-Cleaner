@@ -21,7 +21,7 @@ int main(int argc, char **argv)
 	long long cpu = 0;
 	long maxrss = 0;
 
-	if (argc != 2 || clock_gettime(CLOCK_MONOTONIC, &start))
+	if (argc < 2 || argc > 3 || clock_gettime(CLOCK_MONOTONIC, &start))
 		return 1;
 
 	for (int i = 0; i < calls; i++) {
@@ -37,7 +37,7 @@ int main(int argc, char **argv)
 				_exit(3);
 			if (null > STDERR_FILENO)
 				close(null);
-			execl(argv[1], argv[1], "call", "status", (char *)NULL);
+			execl(argv[1], argv[1], "call", argc == 3 ? argv[2] : "status", (char *)NULL);
 			_exit(4);
 		}
 		pid_t done;

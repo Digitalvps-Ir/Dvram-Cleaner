@@ -28,7 +28,7 @@ return view.extend({
 	handleReset: null,
 
 	load() {
-		return status().catch(() => null);
+		return document.hidden ? undefined : status().catch(() => null);
 	},
 
 	render(data) {
@@ -58,7 +58,8 @@ return view.extend({
 				E('h2', {}, _('Dvram Cleaner Lite')),
 				data?.ok ? E('div', { class: 'table' }, values.map(([label, value]) =>
 					E('div', { class: 'tr' }, [E('div', { class: 'td' }, label), E('div', { class: 'td' }, value)])))
-					: E('p', {}, _('Memory statistics could not be loaded.')),
+					: E('p', {}, data === undefined ? _('Refresh to read memory statistics.')
+						: _('Memory statistics could not be loaded.')),
 				E('p', {}, _('Rebuilding cache may temporarily increase disk I/O.')),
 				mode, ' ', button(_('Reclaim cache'), confirm, busy || !allowed || !data?.ok), ' ',
 				button(_('Refresh'), () => update(), busy),
@@ -78,7 +79,7 @@ return view.extend({
 		}
 
 		async function update(selected) {
-			if (busy || (selected && !allowed))
+			if (busy || document.hidden || !root.isConnected || (selected && !allowed))
 				return;
 			busy = true;
 			notice = '';
@@ -90,13 +91,15 @@ return view.extend({
 						? _('Please wait %s seconds before reclaiming cache again.').format(result.seconds)
 						: messages[result?.code] || _('The result could not be verified. Check the current state before retrying.');
 				}
-				data = await status();
+				data = document.hidden || !root.isConnected ? undefined : await status();
 			}
 			catch {
+				data = null;
 				notice ||= _('The request was interrupted. Check the current state before retrying.');
 			}
 			busy = false;
-			paint();
+			if (root.isConnected)
+				paint();
 		}
 
 		paint();

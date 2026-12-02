@@ -47,8 +47,8 @@ minify_js() {
 	fi
 }
 
-strip_backend() {
-	local source="$1"
+strip_backend() (
+	source="$1"
 	if [ -n "${DVRAM_TERSER:-}" ]; then
 		# The expanded format emits semicolons required by ucode. Do not apply JS rewrites.
 		source="$work/renamed.uc"
@@ -66,7 +66,7 @@ strip_backend() {
 		if (length($0) && ($0 !~ /^\/\// || $0 ~ /SPDX-License-Identifier/))
 			print;
 	}' "$source" > "$2"
-}
+)
 
 view="$work/app/www/luci-static/resources/view/dvram-cleaner.js"
 minify_js "$view" "$work/minified.js"
@@ -80,8 +80,8 @@ for descriptor in "$work/app"/usr/share/*/*/*.json; do
 	mv "$work/descriptor.json" "$descriptor"
 done
 
-pack() {
-	local stage="$1" package="$2" description="$3" deps="$4"
+pack() (
+	stage="$1" package="$2" description="$3" deps="$4"
 	find "$stage" -type d -exec chmod 0755 {} +
 	find "$stage" -type f -exec chmod 0644 {} +
 	if [ -d "$stage/usr/libexec/rpcd" ]; then
@@ -92,7 +92,7 @@ pack() {
 		-I "name:$package" -I "version:$version" -I 'arch:noarch' \
 		-I 'license:GPL-2.0-only' -I "origin:$name" \
 		-I "description:$description" -I "depends:$deps"
-}
+)
 
 pack "$work/app" "$name" "Dvram Cleaner for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs ucode-mod-uci uci"
 pack "$work/fa" "$translations" "Persian translation for Dvram Cleaner" "$name=$version"

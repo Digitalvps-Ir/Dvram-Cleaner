@@ -75,3 +75,6 @@ msgstr "بازسازی کش ممکن است موقتاً فعالیت دیسک �
 
 msgid "The cache reclaim timer is unavailable."
 msgstr "زمان‌سنج پاکسازی کش در دسترس نیست"
+
+msgid "Refresh to read memory statistics."
+msgstr "برای دیدن آمار حافظه، به‌روزرسانی را بزنید"

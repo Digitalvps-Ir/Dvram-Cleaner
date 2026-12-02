@@ -3,7 +3,6 @@
 
 import * as fs from 'fs';
 // FULL
-import { cursor } from 'uci';
 const init = '/etc/init.d/zram';
 // END FULL
 const cache = '/proc/sys/vm/drop_caches';
@@ -12,6 +11,7 @@ const stamp = '/var/run/dvram-cleaner.last';
 const methods = { status: {}, reclaim: { mode: '' } };
 // FULL
 const options = { size: 'zram_size_mb', algorithm: 'zram_comp_algo', priority: 'zram_priority' };
+methods.status_summary = {};
 methods.zram_action = { action: '' };
 methods.zram_settings = { size: '', algorithm: '', priority: '' };
 // END FULL
@@ -96,7 +96,7 @@ function zram() {
 	const result = { installed: !!fs.access(init, 'x'), devices: [] };
 	if (result.installed) {
 		result.boot = enabled();
-		const config = cursor();
+		const config = require('uci').cursor();
 		const section = config.get_first('system', 'system');
 		for (let key in keys(options))
 			result[key] = config.get('system', section, options[key]) ?? '';
@@ -128,7 +128,7 @@ function zram() {
 
 // END FULL
 
-function status() {
+function status(detailed) {
 	const text = read('/proc/meminfo');
 	if (text == null)
 		return reply('proc_unavailable');
@@ -142,7 +142,8 @@ function status() {
 	const vmstat = read('/proc/vmstat');
 	const result = { ok: true, memory };
 	// FULL
-	result.zram = zram();
+	if (detailed)
+		result.zram = zram();
 	// END FULL
 	if (vmstat != null)
 		result.counters = counters(vmstat, ' ', ['oom_kill', 'pswpin', 'pswpout']);
@@ -264,6 +265,7 @@ function zram_settings(args) {
 	if (!algorithm_ok(algorithm))
 		return reply('invalid_algorithm');
 
+	const cursor = require('uci').cursor;
 	if (pending(cursor()) || fs.stat('/var/run/uci/system'))
 		return reply('pending_settings');
 	// Absolute-path UCI loads ignore all global deltas. Only these options are committed.
@@ -306,8 +308,8 @@ function mutate(action) {
 	}
 	if (type(args) != 'object')
 		return reply('invalid_request');
-	if (!fs.access('/var/lock') && !fs.mkdir('/var/lock', 0755))
-		return reply('lock_failed');
+	if (!fs.access('/var/lock'))
+		fs.mkdir('/var/lock', 0755);
 
 	const lock = fs.open(lockfile, 'ae', 0600);
 	if (!lock)
@@ -328,9 +330,10 @@ if (ARGV[0] == 'list')
 	result = methods;
 else if (ARGV[0] == 'call') {
 	switch (ARGV[1]) {
-	case 'status': result = status(); break;
+	case 'status': result = status(true); break;
 	case 'reclaim': result = mutate(reclaim); break;
 	// FULL
+	case 'status_summary': result = status(false); break;
 	case 'zram_action': result = mutate(zram_action); break;
 	case 'zram_settings': result = mutate(zram_settings); break;
 	// END FULL
