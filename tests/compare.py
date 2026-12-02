@@ -17,11 +17,10 @@ def space(vm):
     return parse_measure(out, 'USED'), int(re.search(r'^DB=(\d*)$', out, re.M)[1] or 0)
 
 
-def measure(vm, candidate_method):
+def measure(vm, methods):
     samples = {'baseline': [], 'candidate': []}
     for label in ('baseline', 'candidate', 'candidate', 'baseline', 'baseline', 'candidate'):
-        method = candidate_method if label == 'candidate' else ''
-        out, _ = vm.run(f'/tmp/status-cost /tmp/worker-{label} {method}', timeout=30)
+        out, _ = vm.run(f'/tmp/status-cost /tmp/worker-{label} {methods[label]}', timeout=30)
         samples[label].append({name: parse_measure(out, name) for name in ('CPU_US', 'WALL_US', 'PEAK_KIB')})
     return {label: {
         'median_cpu_us': int(median(batch['CPU_US'] for batch in batches)),
@@ -40,13 +39,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('image', 'baseline', 'candidate', 'key', 'cost-probe', 'zram-packages', 'output'):
         parser.add_argument('--' + name, type=Path, required=name not in ('zram-packages', 'output'))
-    parser.add_argument('--edition', choices=('full', 'lite'), default='full')
-    parser.add_argument('--candidate-method', choices=('status_summary',), default='')
+    parser.add_argument('--edition', choices=('full', 'lite', 'resources'), default='full')
+    for label in ('baseline', 'candidate'):
+        parser.add_argument(f'--{label}-method', choices=('status', 'status_summary', 'status_quick'), default='status')
     args = parser.parse_args()
-    worker = 'dvram-cleaner-lite' if args.edition == 'lite' else 'dvram-cleaner'
+    worker = {'full': 'dvram-cleaner', 'lite': 'dvram-cleaner-lite', 'resources': 'dvram-resources'}[args.edition]
+    methods = {'baseline': args.baseline_method, 'candidate': args.candidate_method}
     evidence = {'edition': args.edition, 'memory_mib': 192, 'batches_per_version': 3,
                 'calls_per_batch': 25, 'clean_install': {},
-                'rpc_methods': {'baseline': 'status', 'candidate': args.candidate_method or 'status'}}
+                'rpc_methods': methods}
     for label, package in (('baseline', args.baseline), ('candidate', args.candidate)):
         with tempfile.TemporaryDirectory(prefix='dvram-compare-') as name:
             vm = Guest(args.image, Path(name), 192, 'qemu-system-x86_64', None)
@@ -67,14 +68,14 @@ def main():
                 vm.run(f'cp /usr/libexec/rpcd/{worker} /tmp/worker-candidate')
                 vm.put(args.cost_probe.read_bytes(), '/tmp/status-cost')
                 vm.run('chmod 0755 /tmp/status-cost /tmp/worker-baseline /tmp/worker-candidate')
-                evidence['without_zram'] = measure(vm, args.candidate_method)
+                evidence['without_zram'] = measure(vm, methods)
                 if args.zram_packages:
                     vm.run('mkdir /tmp/zram')
                     for path in sorted(args.zram_packages.glob('*.apk')):
                         vm.put(path.read_bytes(), '/tmp/zram/' + path.name)
                     vm.run('apk --no-network --allow-untrusted add --no-scripts /tmp/zram/*.apk && modprobe zram',
                            timeout=45)
-                    evidence['with_zram'] = measure(vm, args.candidate_method)
+                    evidence['with_zram'] = measure(vm, methods)
             finally:
                 vm.close()
     report = json.dumps(evidence, indent=2)

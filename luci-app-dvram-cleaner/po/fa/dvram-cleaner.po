@@ -118,6 +118,15 @@ msgstr "حافظه"
 msgid "Available RAM"
 msgstr "RAM قابل‌استفاده"
 
+msgid "Available RAM is below 10%."
+msgstr "حافظهٔ قابل‌استفاده کمتر از ۱۰٪ است."
+
+msgid "Advanced tools"
+msgstr "ابزارهای پیشرفته"
+
+msgid "Memory details"
+msgstr "جزئیات حافظه"
+
 msgid "Total RAM"
 msgstr "کل RAM"
 

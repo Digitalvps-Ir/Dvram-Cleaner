@@ -133,6 +133,8 @@ try {
 		if (requests.length)
 			throw new Error('Resource view issued a request on open or while idle');
 		const read = app + '.querySelector("button")';
+		const storage = app + '.querySelectorAll("button")[1]';
+		const splitRead = await evaluate(`!!${storage}`);
 		await evaluate('Object.defineProperty(document, "hidden", { configurable: true, value: true }); ' + read + '.click()');
 		await delay(350);
 		if (requests.length)
@@ -141,9 +143,18 @@ try {
 		await waitFor(app + "?.innerText.includes('/overlay') && " + app + "?.innerText.includes('Available RAM')",
 			'Resource table did not update');
 		await delay(350);
-		if (String(requests) !== 'status')
+		if (String(requests) !== (splitRead ? 'status_quick' : 'status'))
 			throw new Error('Resource view performed unexpected RPC: ' + JSON.stringify(requests));
-		outcome = { lifecycle: { open: [], idle: [], hidden: [], duplicate_click: requests }, read_table: true };
+		const lifecycle = { open: [], idle: [], hidden: [], duplicate_click: requests.slice() };
+		if (splitRead) {
+			requests.length = 0;
+			await evaluate(storage + '.click()');
+			await waitFor(app + ".querySelector('th:nth-child(5)')?.textContent === 'Available'", 'Storage size table did not update');
+			if (String(requests) !== 'status')
+				throw new Error('Storage size read performed unexpected RPC: ' + JSON.stringify(requests));
+			lifecycle.storage_read = requests.slice();
+		}
+		outcome = { lifecycle, read_table: true };
 	}
 	else {
 		await waitFor(app + "?.innerText.includes('Available RAM')", 'Memory status did not render');
@@ -153,6 +164,10 @@ try {
 		const clickApp = label => evaluate(`(${click})(${JSON.stringify(label)}, ${app})`);
 		const hide = 'Object.defineProperty(document, "hidden", { configurable: true, value: true })';
 		const show = 'delete document.hidden';
+		const advanced = app + '.querySelector(":scope > details")';
+		const hasAdvanced = await evaluate(`!!${advanced}`);
+		const toggleAdvanced = () => evaluate(advanced + '.querySelector("summary").click()');
+		const cacheButton = `Array.from(${app}.querySelectorAll('button')).some(b => b.textContent.trim() === 'Reclaim cache')`;
 
 		function assertRequests(phase, ...expected) {
 			const actual = requests.splice(0);
@@ -174,13 +189,33 @@ try {
 			assertRequests('visibility_return');
 
 			if (route === 'dvram-cleaner') {
+				if (hasAdvanced) {
+					if (await evaluate(advanced + '.open || ' + cacheButton))
+						throw new Error('Advanced controls appeared on the default view');
+					await toggleAdvanced();
+					await waitFor(cacheButton, 'Advanced cache controls did not appear');
+					assertRequests('advanced_open');
+				}
 				await clickApp('Load zram details');
 				await waitFor(app + "?.innerText.includes('Install the official zram-swap package')", 'zram details did not load');
 				assertRequests('open_zram_details', 'status');
-				await clickApp('Hide zram details');
+				if (hasAdvanced) {
+					await toggleAdvanced();
+					await waitFor('!(' + cacheButton + ')', 'Closing Advanced did not dismiss the controls');
+					assertRequests('advanced_close');
+					await toggleAdvanced();
+					await waitFor(cacheButton, 'Advanced controls did not reopen');
+				}
+				else {
+					await clickApp('Hide zram details');
+				}
 				await waitFor(app + "?.innerText.includes('Load zram details')", 'zram details did not close');
 				assertRequests('close_zram_details');
 			}
+		}
+		else if (hasAdvanced) {
+			await toggleAdvanced();
+			await waitFor(cacheButton, 'Advanced cache controls did not appear');
 		}
 		await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
 		await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Confirmation did not render');

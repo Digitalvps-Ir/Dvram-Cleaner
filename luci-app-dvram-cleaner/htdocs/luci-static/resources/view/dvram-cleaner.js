@@ -47,13 +47,17 @@ const messages = {
 };
 
 const unavailable = '—';
-const mib = (n, divisor = 1024) => Number.isFinite(n) ? (n / divisor).toFixed(1) + ' MiB' : unavailable;
+const mib = (n, divisor = 1024) => Number.isFinite(n)
+	? (n / divisor).toFixed(1).replace(/^-0\.0$/, '0.0') + ' MiB' : unavailable;
 
 function table(rows) {
-	return E('div', { class: 'table' }, rows.map(([name, value]) => E('div', { class: 'tr' }, [
-		E('div', { class: 'td left', 'data-title': _('Metric') }, name),
-		E('div', { class: 'td left', 'data-title': _('Value') }, String(value ?? unavailable))
-	])));
+	return E('table', { class: 'table dvram-table' }, rows.map(([name, value]) => {
+		const text = String(value ?? unavailable);
+		return E('tr', { class: 'tr' }, [
+			E('th', { class: 'td', scope: 'row' }, name),
+			E('td', { class: 'td', dir: /^[-\d]/.test(text) ? 'ltr' : 'auto' }, text)
+		]);
+	}));
 }
 
 function button(label, click, disabled, primary) {
@@ -70,25 +74,37 @@ function details(title, children) {
 }
 
 function buttons(children) {
-	return E('div', { style: 'display:flex;gap:.5em;flex-wrap:wrap;align-items:center' }, children);
+	return E('div', { class: 'dvram-controls' }, children);
 }
 
-function memory(state) {
+function overview(state) {
 	const m = state.memory;
-	const c = state.counters || {};
-	const percent = m.MemTotal > 0 && Number.isFinite(m.MemAvailable)
-		? ' (' + Math.round(100 * m.MemAvailable / m.MemTotal) + '%)' : '';
 	const usedSwap = Number.isFinite(m.SwapTotal) && Number.isFinite(m.SwapFree)
 		? Math.max(0, m.SwapTotal - m.SwapFree) : null;
+	const valid = m.MemTotal > 0 && Number.isFinite(m.MemAvailable) && m.MemAvailable >= 0;
+	const available = valid ? Math.min(m.MemAvailable, m.MemTotal) : null;
+	const rows = [
+		[_('Available RAM'), mib(m.MemAvailable) + ' / ' + mib(m.MemTotal)],
+		[_('Swap used / total'), mib(usedSwap) + ' / ' + mib(m.SwapTotal)]
+	];
+	const oom = state.counters?.oom_kill;
+	if (oom > 0)
+		rows.push([_('OOM kills since boot'), oom]);
+	return section(_('Memory'), [
+		...(valid ? [E('meter', { 'aria-label': _('Available RAM'), min: 0, max: m.MemTotal,
+			low: m.MemTotal / 10, optimum: m.MemTotal, value: available })] : []),
+		table(rows),
+		...(valid && available < m.MemTotal / 10 ? [E('p', { class: 'alert-message warning' },
+			_('Available RAM is below 10%.'))] : [])
+	]);
+}
 
-	return section(_('Memory'), [table([
-		[_('Available RAM'), mib(m.MemAvailable) + percent],
-		[_('Total RAM'), mib(m.MemTotal)],
+function memoryDetails({ memory: m, counters: c = {} }) {
+	return details(_('Memory details'), [table([
 		[_('Free RAM'), mib(m.MemFree)],
 		[_('Page cache'), mib(m.Cached)],
 		[_('Reclaimable kernel slab'), mib(m.SReclaimable)],
 		[_('Dirty data'), mib(m.Dirty)],
-		[_('Swap used / total'), mib(usedSwap) + ' / ' + mib(m.SwapTotal)],
 		[_('OOM kills since boot'), c.oom_kill],
 		[_('Pages swapped in / out since boot'), (c.pswpin ?? unavailable) + ' / ' + (c.pswpout ?? unavailable)]
 	])]);
@@ -104,7 +120,7 @@ function device(d) {
 			[_('Original data'), size(d.original)],
 			[_('Compressed data'), size(d.compressed)],
 			[_('RAM allocated'), size(d.allocated)],
-			[_('Estimated memory saved'), size(d.original - d.allocated)],
+			[_('Estimated memory saved'), size(d.original == null || d.allocated == null ? null : d.original - d.allocated)],
 			[_('Peak allocation'), size(d.peak)],
 			[_('Algorithm'), d.algorithm || unavailable],
 			[_('Swap priority'), d.active ? d.priority : unavailable]
@@ -121,8 +137,8 @@ function device(d) {
 	]);
 }
 
-function options(items) {
-	return E('select', { class: 'cbi-input-select' },
+function options(items, label) {
+	return E('select', { class: 'cbi-input-select', 'aria-label': label },
 		items.map(([value, name]) => E('option', { value }, name)));
 }
 
@@ -136,25 +152,49 @@ return view.extend({
 	},
 
 	render(state) {
+		if (!document.getElementById('dvram-cleaner-style')) {
+			document.head.append(E('link', { id: 'dvram-cleaner-style', rel: 'stylesheet',
+				href: L.resource('dvram-cleaner/layout.css') }));
+		}
 		this.dashboardState = state;
 		this.dashboardZramOpen = false;
 		this.dashboardAllowed = L.hasViewPermission() === true;
-		this.dashboardRoot = E('div', { id: 'dvram-cleaner' });
+		this.dashboardOverview = E('div');
+		this.dashboardTools = E('div');
+		this.dashboardAdvanced = details(_('Advanced tools'), [this.dashboardTools]);
+		this.dashboardAdvanced.classList.add('dvram-advanced');
+		this.dashboardAdvanced.addEventListener('toggle', () => {
+			if (!this.dashboardAdvanced.open)
+				this.dashboardZramOpen = false;
+			this.dashboardPaintTools();
+		});
+		this.dashboardMode = null;
+		this.dashboardRoot = E('div', { id: 'dvram-cleaner',
+			dir: /^fa(?:[-_]|$)/i.test(document.documentElement.lang) ? 'rtl' : null
+		}, [this.dashboardOverview, this.dashboardAdvanced]);
 		this.dashboardPaint();
 		return this.dashboardRoot;
 	},
 
 	dashboardPaint() {
-		dom.content(this.dashboardRoot, [
-			E('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:.5em' }, [
+		dom.content(this.dashboardOverview, [
+			E('div', { class: 'dvram-heading' }, [
 				E('h2', {}, _('Dvram Cleaner')), button(_('Refresh'), () => this.dashboardUpdate(), this.dashboardBusy)
 			]),
 			E('div', { 'aria-live': 'polite' }, this.dashboardNotice
 				? E('div', { class: 'alert-message ' + (this.dashboardNotice.ok ? 'success' : 'warning') }, this.dashboardNotice.text) : []),
-			...(this.dashboardState?.ok ? [memory(this.dashboardState), this.dashboardCachePanel(), this.dashboardZramPanel()]
+			...(this.dashboardState?.ok ? [overview(this.dashboardState)]
 				: [E('p', {}, this.dashboardState === undefined ? _('Refresh to read memory statistics.')
 					: _('Memory statistics could not be loaded.'))])
 		]);
+		this.dashboardPaintTools();
+	},
+
+	dashboardPaintTools() {
+		this.dashboardAdvanced.hidden = !this.dashboardState?.ok;
+		dom.content(this.dashboardTools, this.dashboardAdvanced.open && this.dashboardState?.ok ? [
+			this.dashboardCachePanel(), this.dashboardZramPanel(), memoryDetails(this.dashboardState)
+		] : []);
 	},
 
 	async dashboardUpdate(action) {
@@ -162,7 +202,9 @@ return view.extend({
 			return;
 		this.dashboardBusy = true;
 		this.dashboardNotice = null;
-		this.dashboardPaint();
+		this.dashboardRoot.setAttribute('aria-busy', 'true');
+		for (const control of this.dashboardRoot.querySelectorAll('button:not(:disabled)'))
+			control.disabled = true;
 		if (action) {
 			try {
 				const result = await action();
@@ -177,7 +219,7 @@ return view.extend({
 		}
 		try {
 			this.dashboardState = document.hidden || !this.dashboardRoot.isConnected ? undefined
-				: await (this.dashboardZramOpen ? status() : summary());
+				: await (this.dashboardAdvanced.open && this.dashboardZramOpen ? status() : summary());
 		}
 		catch {
 			this.dashboardState = null;
@@ -185,35 +227,39 @@ return view.extend({
 				this.dashboardNotice = { ok: false, text: _('Could not refresh memory statistics.') };
 		}
 		this.dashboardBusy = false;
+		this.dashboardRoot.removeAttribute('aria-busy');
 		if (this.dashboardRoot.isConnected)
 			this.dashboardPaint();
 	},
 
 	dashboardAction(label, description, invoke, disabled = false, primary = false) {
-		return button(label, () => {
+		return button(label, event => {
+			if (this.dashboardBusy)
+				return;
+			const trigger = event.currentTarget;
 			ui.showModal(label, [
-				description ? E('p', {}, description) : null,
-				E('div', { class: 'right' }, [
-					button(_('Cancel'), () => ui.hideModal()), ' ',
+				E('p', {}, description),
+				E('div', { class: 'right dvram-confirm-actions' }, [
+					button(_('Cancel'), () => { ui.hideModal(); trigger.focus(); }),
 					button(label, () => {
 						ui.hideModal();
 						return this.dashboardUpdate(invoke);
 					}, false, true)
 				])
-			]);
+			], 'dvram-modal', this.dashboardRoot.dir === 'rtl' ? 'dvram-rtl' : 'dvram-ltr');
 		}, disabled || this.dashboardBusy || !this.dashboardAllowed, primary);
 	},
 
 	dashboardCachePanel() {
-		const mode = options([
+		const mode = this.dashboardMode ??= options([
 			['all', _('File cache and reclaimable slab')],
 			['files', _('File cache only')],
 			['slab', _('Reclaimable slab only')]
-		]);
-		mode.setAttribute('aria-label', _('Cache type'));
+		], _('Cache type'));
 		return section(_('Manual cache reclaim'), [
-			E('p', {}, _('Writes pending data before asking the kernel to release the selected cache. Rebuilding cache may temporarily increase disk I/O.')),
-			buttons([mode, this.dashboardAction(_('Reclaim cache'), _('Run a one-time cache reclaim?'), () => reclaim(mode.value), false, true)])
+			buttons([mode, this.dashboardAction(_('Reclaim cache'), _('Run a one-time cache reclaim?') + ' ' +
+				_('Writes pending data before asking the kernel to release the selected cache. Rebuilding cache may temporarily increase disk I/O.'),
+				() => reclaim(mode.value), false, true)])
 		]);
 	},
 
@@ -224,10 +270,9 @@ return view.extend({
 			this.dashboardZramOpen = !this.dashboardZramOpen;
 			if (this.dashboardZramOpen)
 				return this.dashboardUpdate();
-			delete this.dashboardState.zram;
-			this.dashboardPaint();
+			this.dashboardPaintTools();
 		}, this.dashboardBusy);
-		const z = this.dashboardState.zram;
+		const z = this.dashboardZramOpen && this.dashboardState.zram;
 		if (!z)
 			return section(_('zram'), [toggle]);
 		const devices = z.devices || [];
@@ -252,7 +297,7 @@ return view.extend({
 			...cards,
 			buttons(controls.map(([command, label, description, disabled]) =>
 				this.dashboardAction(label, description, () => control(command), disabled, command === 'start'))),
-			used ? E('p', {}, _('Stop becomes available when zram holds no swap pages.')) : null,
+			...(used ? [E('p', {}, _('Stop becomes available when zram holds no swap pages.'))] : []),
 			this.dashboardZramSettings(z, devices)
 		]);
 	},
@@ -282,8 +327,8 @@ return view.extend({
 
 		return details(_('Settings for next start'), [
 			E('p', {}, _('Saving changes only the zram options. An active zram device keeps its current settings.')),
-			buttons([label(_('Capacity (MiB)'), size), label(_('Compression algorithm'), algorithm),
-				label(_('Priority'), priority), save])
+			E('div', { class: 'dvram-settings' }, [label(_('Capacity (MiB)'), size),
+				label(_('Compression algorithm'), algorithm), label(_('Priority'), priority), save])
 		]);
 	}
 });

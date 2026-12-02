@@ -7,6 +7,9 @@ msgstr "منابع Dvram"
 msgid "Read resources"
 msgstr "خواندن وضعیت منابع"
 
+msgid "Read storage sizes"
+msgstr "خواندن ظرفیت پارتیشن‌ها"
+
 msgid "Writable storage"
 msgstr "فضای قابل نوشتن"
 

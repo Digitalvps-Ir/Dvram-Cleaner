@@ -3,9 +3,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-dvram-cleaner
-PKG_VERSION:=1.4.0
+PKG_VERSION:=1.4.2
 PKG_RELEASE:=1
-PKG_LICENSE:=GPL-2.0-only
+PKG_LICENSE:=GPL-2.0-only AND OFL-1.1
 
 LUCI_TITLE:=Dvram Cleaner
 LUCI_DESCRIPTION:=On-demand kernel cache reclaim and optional native zram control

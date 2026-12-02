@@ -1,0 +1,158 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+@font-face {
+	font-family: "Dvram Vazir";
+	src: url("Vazir-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Dvram Vazir";
+	src: url("Vazir-Bold.woff2") format("woff2");
+	font-weight: 700;
+	font-display: swap;
+}
+
+#dvram-cleaner,
+#modal_overlay > .dvram-modal {
+	font-family: "Dvram Vazir", system-ui, sans-serif;
+	font-size: 15px;
+	line-height: 1.55;
+	overflow-wrap: anywhere;
+}
+
+#dvram-cleaner {
+	max-inline-size: 58rem;
+	margin-inline: auto;
+}
+
+#dvram-cleaner :is(h2, h3, h4),
+#modal_overlay > .dvram-modal h4 {
+	font-family: inherit;
+	font-weight: 700;
+	line-height: 1.35;
+	text-wrap: balance;
+}
+
+#dvram-cleaner h2 { font-size: clamp(20px, 4.5vw, 26px); }
+#dvram-cleaner h3 { font-size: 19px; }
+#dvram-cleaner h4, #modal_overlay > .dvram-modal h4 { font-size: 17px; }
+
+#dvram-cleaner .dvram-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .5rem .75rem;
+	margin-block-end: 1rem;
+}
+
+#dvram-cleaner .dvram-heading h2 { margin: 0; }
+#dvram-cleaner meter { display: block; inline-size: 100%; block-size: 1rem; margin-block: .4rem; }
+
+#dvram-cleaner .dvram-table {
+	inline-size: 100%;
+	table-layout: fixed;
+	margin-block: .25rem .75rem;
+}
+
+#dvram-cleaner .dvram-table .td {
+	padding: .5rem .6rem;
+	font-size: inherit;
+	line-height: inherit;
+	white-space: normal;
+	vertical-align: middle;
+}
+
+#dvram-cleaner .dvram-table th {
+	inline-size: 56%;
+	font-weight: 400;
+	text-align: start;
+}
+
+#dvram-cleaner .dvram-table td {
+	font-variant-numeric: tabular-nums;
+	unicode-bidi: isolate;
+	text-align: end;
+}
+
+#dvram-cleaner[dir="rtl"] .dvram-table td { text-align: left; }
+
+#dvram-cleaner details > summary {
+	cursor: pointer;
+	box-sizing: border-box;
+	padding-block: .65rem;
+	min-block-size: 44px;
+	font-weight: 700;
+}
+
+#dvram-cleaner .dvram-advanced {
+	padding: 0 .85rem;
+	border: 1px solid var(--border-color-low, #8888);
+	border-radius: .55rem;
+}
+
+#dvram-cleaner .dvram-advanced[open] { padding-block-end: .65rem; }
+#dvram-cleaner .dvram-advanced > summary { font-size: 16px; }
+
+#dvram-cleaner .dvram-controls,
+#modal_overlay .dvram-confirm-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .5rem;
+}
+
+#dvram-cleaner .dvram-settings {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+	align-items: end;
+	gap: .6rem;
+}
+
+#dvram-cleaner .dvram-settings label { display: grid; gap: .3rem; min-inline-size: 0; }
+#dvram-cleaner .dvram-settings :is(input, select) { inline-size: 100%; }
+
+#dvram-cleaner :is(button, input, select),
+#modal_overlay .dvram-modal button {
+	box-sizing: border-box;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	min-block-size: 38px;
+	font: inherit;
+}
+
+#dvram-cleaner button, #modal_overlay .dvram-modal button { white-space: normal; }
+#dvram-cleaner select { white-space: nowrap; }
+
+#dvram-cleaner :is(button, input, select, summary):focus-visible,
+#modal_overlay .dvram-modal button:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 2px;
+}
+
+#modal_overlay > .dvram-modal {
+	box-sizing: border-box;
+	inline-size: min(34rem, calc(100% - 1.5rem));
+	min-inline-size: 0;
+	margin: clamp(1rem, 8vh, 4rem) auto;
+	text-align: start;
+}
+
+#modal_overlay > .dvram-modal.dvram-rtl { direction: rtl; }
+#modal_overlay > .dvram-modal p { line-height: 1.55; text-wrap: pretty; }
+#modal_overlay .dvram-confirm-actions { justify-content: flex-end; }
+
+@media (max-width: 560px) {
+	#dvram-cleaner :is(button, input, select),
+	#modal_overlay .dvram-modal button {
+		min-block-size: 44px;
+		font-size: 16px;
+	}
+	#dvram-cleaner button, #modal_overlay .dvram-modal button { min-inline-size: 44px; }
+
+	#dvram-cleaner .dvram-controls > :is(button, select) { flex: 1 1 9rem; }
+	#dvram-cleaner .dvram-controls > select { flex-basis: 100%; }
+	#dvram-cleaner .dvram-advanced { padding-inline: .6rem; }
+	#dvram-cleaner .dvram-table .td { padding-inline: .35rem; }
+}

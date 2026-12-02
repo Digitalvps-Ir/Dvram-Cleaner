@@ -83,7 +83,9 @@ return view.extend({
 				return;
 			busy = true;
 			notice = '';
-			paint();
+			root.setAttribute('aria-busy', 'true');
+			for (const control of root.querySelectorAll('button:not(:disabled)'))
+				control.disabled = true;
 			try {
 				if (selected) {
 					const result = await reclaim(selected);
@@ -98,6 +100,7 @@ return view.extend({
 				notice ||= _('The request was interrupted. Check the current state before retrying.');
 			}
 			busy = false;
+			root.removeAttribute('aria-busy');
 			if (root.isConnected)
 				paint();
 		}

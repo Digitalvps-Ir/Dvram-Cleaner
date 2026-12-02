@@ -85,6 +85,7 @@ done
 
 pack() (
 	stage="$1" package="$2" description="$3" deps="$4"
+	license=${5:-GPL-2.0-only}
 	find "$stage" -type d -exec chmod 0755 {} +
 	find "$stage" -type f -exec chmod 0644 {} +
 	if [ -d "$stage/usr/libexec/rpcd" ]; then
@@ -93,7 +94,7 @@ pack() (
 	unshare -r "$apk" mkpkg --compression deflate:9 --sign-key "$key" \
 		-F "$stage" -o "$work/$package-$version.apk" \
 		-I "name:$package" -I "version:$version" -I 'arch:noarch' \
-		-I 'license:GPL-2.0-only' -I "origin:$name" \
+		-I "license:$license" -I "origin:$name" \
 		-I "description:$description" -I "depends:$deps"
 	if [ -n "${DVRAM_ZOPFLI:-}" ]; then
 		python3 "$root/tools/recompress-apk.py" "$DVRAM_ZOPFLI" "$work/$package-$version.apk"
@@ -101,7 +102,8 @@ pack() (
 	"$apk" --keys-dir "$work/keys" verify "$work/$package-$version.apk"
 )
 
-pack "$work/app" "$name" "Dvram Cleaner for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs ucode-mod-uci uci"
+pack "$work/app" "$name" "Dvram Cleaner for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs ucode-mod-uci uci" \
+	"GPL-2.0-only AND OFL-1.1"
 pack "$work/fa" "$translations" "Persian translation for Dvram Cleaner" "$name=$version"
 lite="$work/lite"
 lite_name="$name-lite"

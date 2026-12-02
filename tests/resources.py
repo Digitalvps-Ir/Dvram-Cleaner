@@ -35,21 +35,25 @@ def browser_check(vm, browser, screenshot):
 def fixture(vm):
     vm.put(b'21 1 8:2 / / rw - ext4 /dev/sda2 rw\n22 21 0:31 / /tmp rw - nfs4 host:/share rw\n', '/tmp/res-mounts')
     vm.put(b'some avg10=1.25 avg60=2.00 avg300=0.25 total=123\n', '/tmp/res-psi')
-    vm.put(b'#!/bin/sh\nprintf "%s" "$*" > /tmp/res-df-args\nprintf "%s\\n" "/dev/sda2 128 64 64 50% /"\n',
+    vm.put(b'#!/bin/sh\nprintf "%s" "$*" > /tmp/res-df-args\nprintf "%s\\n" "/dev/sda2 128 64 48 57% /"\n',
            '/tmp/res-df')
-    vm.run('chmod 0755 /tmp/res-df; sed -e s@/proc/self/mountinfo@/tmp/res-mounts@g '
-           '-e s@/proc/pressure/io@/tmp/res-psi@g -e s@/bin/df@/tmp/res-df@g '
-           '/usr/libexec/rpcd/dvram-resources > /tmp/res-fixture')
+    vm.run("chmod 0755 /tmp/res-df; sed -e s@/proc/self/mountinfo@/tmp/res-mounts@g "
+           "-e s@/proc/pressure/io@/tmp/res-psi@g -e s@/bin/df@/tmp/res-df@g "
+           r"-e 's@type([[:alnum:]_$]*\.statvfs)@\"null\"@g' "
+           "/usr/libexec/rpcd/dvram-resources > /tmp/res-fixture")
+    vm.run('ucode -S /tmp/res-fixture call status_quick >/dev/null && test ! -e /tmp/res-df-args')
     data, _ = vm.run('ucode -S /tmp/res-fixture call status')
     report = json.JSONDecoder().raw_decode(data[data.index('\n{')+1:])[0]
-    assert report['volumes']['writable']['availableKiB'] == 64, report
+    assert report['volumes']['writable']['totalKiB'] == 128, report
+    assert report['volumes']['writable']['usedKiB'] == 64, report
+    assert report['volumes']['writable']['availableKiB'] == 48, report
     assert report['volumes']['writable']['path'] == '/', report
     assert 'firmware' not in report['volumes'], report
     assert report['volumes']['temporary']['type'] == 'nfs4' and 'totalKiB' not in report['volumes']['temporary'], report
     assert report['ioPressure'] == 1.25, report
     vm.run('test "$(cat /tmp/res-df-args)" = "-Pk /"')
     return {'direct_root_fallback': True, 'missing_rom_omitted': True, 'remote_filesystem_not_polled': True,
-            'psi_when_present': True}
+            'psi_when_present': True, 'quick_skips_df': True}
 
 
 def main():
@@ -80,6 +84,8 @@ def main():
             sample = vm.rpc('status', target=TARGET)
             assert sample['ok'] and sample['memoryAvailableKiB'] > 0, sample
             mounts = sample['volumes']
+            quick = vm.rpc('status_quick', target=TARGET)
+            assert quick['ok'] and all('totalKiB' not in mount for mount in quick['volumes'].values()), quick
             assert mounts['writable']['path'] == '/overlay' and mounts['writable']['availableKiB'] > 0, sample
             assert mounts['temporary']['path'] == '/tmp' and mounts['temporary']['type'] == 'tmpfs', sample
             assert mounts['firmware']['path'] == '/rom' and mounts['firmware']['readonly'], sample
@@ -90,7 +96,7 @@ def main():
             vm.run('test -z "$(pidof dvram-resources 2>/dev/null)"')
             assert before == output_snapshot(vm)
             acl, _ = vm.run('ubus -v list dvram-resources')
-            assert re.findall(r'^\s*"(\w+)":\{', acl, re.M) == ['status'], acl
+            assert sorted(re.findall(r'^\s*"(\w+)":\{', acl, re.M)) == ['status', 'status_quick'], acl
             evidence.update(snapshot=sample, signed_install=True, snapshots_unchanged=True, no_resident_process=True,
                             only_one_read_rpc=True, fixtures=fixture(vm))
             if args.cost_probe:

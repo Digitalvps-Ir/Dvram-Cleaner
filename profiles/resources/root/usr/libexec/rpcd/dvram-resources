@@ -23,25 +23,37 @@ function mounts() {
 	return result;
 }
 
-function sizes(volumes) {
+function sizes(targets) {
 	const paths = [];
-	for (let volume in volumes)
-		if (match(volume.type, /^(overlay|tmpfs|ramfs|squashfs|erofs|ext[234]|f2fs|jffs2|ubifs|btrfs|vfat|exfat|ntfs3|xfs)$/))
-			push(paths, volume.path);
+	for (let mount in values(targets))
+		if (mount && match(mount.type, /^(overlay|tmpfs|ramfs|squashfs|erofs|ext[234]|f2fs|jffs2|ubifs|btrfs|vfat|exfat|ntfs3|xfs)$/))
+			push(paths, mount.path);
+	const result = {};
 	if (!length(paths))
-		return {};
-	// Paths come from the fixed mount allowlist. One df call reads filesystem counters.
+		return result;
+	if (type(fs.statvfs) == 'function') {
+		for (let path in paths) {
+			const stat = fs.statvfs(path);
+			if (!stat)
+				continue;
+			const block = stat.frsize || stat.bsize;
+			result[path] = { totalKiB: int(stat.blocks * block / 1024),
+				usedKiB: int((stat.blocks - stat.bfree) * block / 1024),
+				availableKiB: int(stat.bavail * block / 1024) };
+		}
+		return result;
+	}
+	// Older ucode builds need one df process. Paths come from the fixed local allowlist.
 	const pipe = fs.popen('exec /bin/df -Pk ' + join(' ', paths) + ' 2>/dev/null', 'r');
 	if (!pipe)
-		return {};
-	const output = pipe.read('all');
-	pipe.close();
-	const result = {};
-	for (let line in split(output ?? '', '\n')) {
-		const row = match(line, /\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+[0-9]+%\s+(\S+)$/);
+		return result;
+	let line;
+	while ((line = pipe.read('line')) != null && length(line)) {
+		const row = match(trim(line), /\s+([0-9]+)\s+([0-9]+)\s+([0-9]+)\s+[0-9]+%\s+(\S+)$/);
 		if (row && index(paths, row[4]) >= 0)
 			result[row[4]] = { totalKiB: int(row[1]), usedKiB: int(row[2]), availableKiB: int(row[3]) };
 	}
+	pipe.close();
 	return result;
 }
 
@@ -59,11 +71,11 @@ function io(volume) {
 	return { readKiB: int(stat[2]) / 2, writtenKiB: int(stat[6]) / 2 };
 }
 
-function status() {
+function status(withSizes) {
 	const available = mounts();
 	const writable = available['/overlay'] ?? available['/'];
 	const targets = { writable, temporary: available['/tmp'], firmware: available['/rom'] };
-	const info = sizes(filter(values(targets), value => value != null));
+	const info = withSizes ? sizes(targets) : {};
 	const volumes = {};
 	for (let role in keys(targets)) {
 		const mount = targets[role];
@@ -77,8 +89,8 @@ function status() {
 }
 
 if (ARGV[0] == 'list')
-	print('{"status":{}}\n');
-else if (ARGV[0] == 'call' && ARGV[1] == 'status')
-	printf('%J\n', status());
+	print('{"status":{},"status_quick":{}}\n');
+else if (ARGV[0] == 'call' && (ARGV[1] == 'status' || ARGV[1] == 'status_quick'))
+	printf('%J\n', status(ARGV[1] == 'status'));
 else
 	exit(1);
