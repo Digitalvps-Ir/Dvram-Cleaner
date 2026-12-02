@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Exercise the package on a disposable OpenWrt VM."""
+import argparse
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import secrets
+import socket
+import subprocess
+import tarfile
+import tempfile
+import time
+from threading import Thread
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "luci-app-dvram-cleaner"
+UBUS = "dvram-cleaner"
+
+
+class Guest:
+    def __init__(self, base: Path, folder: Path, memory: int):
+        if not base.is_file():
+            raise ValueError(f"OpenWrt image does not exist: {base}")
+        disk = folder / "test.qcow2"
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
+                        "-b", str(base.resolve()), str(disk)], check=True)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            self.port = listener.getsockname()[1]
+        self.blobs = {}
+        blobs = self.blobs
+
+        class FixtureDownload(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                content = blobs.get(handler.path)
+                if content is None:
+                    handler.send_error(404)
+                    return
+                handler.send_response(200)
+                handler.send_header("Content-Length", str(len(content)))
+                handler.end_headers()
+                handler.wfile.write(content)
+
+            def log_message(handler, _format, *args):
+                pass
+
+        self.transfer = ThreadingHTTPServer(("127.0.0.1", 0), FixtureDownload)
+        self.transfer_thread = Thread(target=self.transfer.serve_forever, daemon=True)
+        self.transfer_thread.start()
+        network = (f"user,id=lan,restrict=on,net=192.168.1.0/24,host=192.168.1.2,"
+                   f"hostfwd=tcp:127.0.0.1:{self.port}-192.168.1.1:80,"
+                   f"guestfwd=tcp:192.168.1.99:8000-cmd:socat STDIO TCP:127.0.0.1:{self.transfer.server_port}")
+        self.proc = subprocess.Popen(
+            ["qemu-system-x86_64", "-machine", "accel=kvm:tcg", "-m", str(memory),
+             "-smp", "2", "-display", "none", "-serial", "stdio", "-monitor", "none",
+             "-drive", f"file={disk},format=qcow2,if=ide", "-netdev", network,
+             "-device", "e1000,netdev=lan"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            bufsize=0,
+        )
+        self.tail = bytearray()
+        self.command_id = 0
+
+    def send(self, line: str) -> None:
+        self.proc.stdin.write((line + "\n").encode())
+        self.proc.stdin.flush()
+
+    def await_match(self, pattern: bytes, timeout: int) -> re.Match:
+        deadline = time.monotonic() + timeout
+        while True:
+            match = re.search(pattern, self.tail)
+            if match:
+                return match
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(bytes(self.tail[-4000:]).decode(errors="replace"))
+            readable, _, _ = select.select([self.proc.stdout], [], [], remaining)
+            if readable:
+                b = os.read(self.proc.stdout.fileno(), 65536)
+                if not b:
+                    raise RuntimeError(bytes(self.tail[-4000:]).decode(errors="replace"))
+                self.tail.extend(b)
+
+    def boot(self) -> None:
+        self.await_match(rb"Please press Enter to activate this console|root@[^#]+#", 80)
+        self.send("")
+        self.await_match(rb"root@[^#\r\n]+# ", 45)
+        time.sleep(8)
+        self.send("dmesg -n 1; stty -echo; echo DVCONSOLE")
+        self.await_match(rb"\r?\nDVCONSOLE\r?\n", 20)
+        self.run("test -r /etc/openwrt_release && ubus list session | grep -qx session", timeout=25)
+
+    def run(self, cmd: str, timeout: int = 20, check: bool = True) -> tuple[str, int]:
+        self.command_id += 1
+        marker = f"__DV_TEST_{self.command_id}__"
+        self.tail.clear()
+        # Separate the marker from the echoed shell input and use an explicit exit status.
+        self.send(f"""printf '\\n'; {cmd}; printf '\\n%s=%s\\n' '{marker}' "$?" """)
+        match = self.await_match(rb"\r?\n" + marker.encode() + rb"=(\d+)\r?\n", timeout)
+        rc = int(match.group(1))
+        output = bytes(self.tail[:match.start()]).decode(errors="replace").replace("\r", "")
+        if check and rc:
+            raise RuntimeError(f"Guest command exited {rc}: {cmd}\n{output}")
+        return output, rc
+
+    def put(self, data: bytes, dest: str) -> None:
+        path = f"/fixture-{self.command_id}"
+        self.blobs[path] = data
+        try:
+            self.run(f"wget -qO {shlex.quote(dest)} http://192.168.1.99:8000{path}")
+        finally:
+            del self.blobs[path]
+
+    def rpc(self, method: str, data: dict | None = None) -> dict:
+        cmd = f"ubus call {UBUS} {method} {shlex.quote(json.dumps(data or {}, separators=(',', ':')))}"
+        out, _ = self.run(cmd)
+        start = out.find("\n{")
+        if start < 0:
+            raise RuntimeError(f"No ubus JSON in {out!r}")
+        value, _ = json.JSONDecoder().raw_decode(out[start+1:])
+        return value
+
+    def http(self, endpoint: str, data=None, cookie=None):
+        headers = {}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{endpoint}",
+                                     data=json.dumps(data).encode() if data is not None else None,
+                                     headers=headers)
+        return urllib.request.urlopen(req, timeout=5)
+
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.transfer.shutdown()
+        self.transfer.server_close()
+
+
+def parse_measure(out: str, key: str) -> int:
+    result = re.search(rf"^{key}=([0-9]+)$", out, re.MULTILINE)
+    if not result:
+        raise AssertionError(f"Missing {key}: {out}")
+    return int(result.group(1))
+
+
+def output_snapshot(vm: Guest) -> str:
+    out, _ = vm.run("printf 'STATE_BEGIN\\n'; hostname; find /etc/config -type f | sort | "
+                    "xargs sha256sum; cat /proc/swaps; printf 'STATE_END\\n'")
+    return out.split("\nSTATE_BEGIN\n", 1)[1].split("\nSTATE_END", 1)[0]
+
+
+def access_checks(vm: Guest) -> dict:
+    def call(token, obj, method, args):
+        p = {"jsonrpc": "2.0", "id": 1, "method": "call", "params": [token, obj, method, args]}
+        with vm.http("/ubus", p) as response:
+            return json.load(response)
+
+    no_session = "0"*32
+    denied = call(no_session, UBUS, "status", {})
+    assert denied.get("result") == [6] or denied.get("error"), denied
+
+    out, _ = vm.run("ubus call session create '{\"timeout\":120}'")
+    token = re.search(r'"ubus_rpc_session"\s*:\s*"([0-9a-f]{32})"', out).group(1)
+    scopes = {"ubus_rpc_session": token, "scope": "ubus", "objects": [[UBUS, "status"]]}
+    vm.run("ubus call session grant " + shlex.quote(json.dumps(scopes)))
+    assert call(token, UBUS, "status", {}).get("result", [None])[0] == 0
+    denied = call(token, UBUS, "reclaim", {"mode": "all"})
+    assert denied.get("result") == [6] or denied.get("error"), denied
+    return {"anonymous_denied": True, "read_grant_status_allowed": True, "read_grant_write_denied": True}
+
+
+def stage_source(vm: Guest) -> None:
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for directory in ("root", "htdocs"):
+            for path in (APP / directory).rglob("*"):
+                if not path.is_file():
+                    continue
+                dest = path.relative_to(APP / directory)
+                if directory == "htdocs":
+                    dest = Path("www") / dest
+                info = archive.gettarinfo(str(path), str(dest))
+                info.mode = 0o755 if dest.name == "dvram-cleaner" else 0o644
+                with path.open("rb") as stream:
+                    archive.addfile(info, stream)
+    vm.put(data.getvalue(), "/tmp/dvram-source.tar.gz")
+    vm.run("tar -xzf /tmp/dvram-source.tar.gz -C /")
+
+
+def assert_code(response: dict, ok: bool, code: str) -> None:
+    assert response.get("ok") is ok and response.get("code") == code, response
+
+
+def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
+    paths = sorted(packages.glob("*.apk"))
+    assert any(p.name.startswith("zram-swap-") for p in paths), paths
+    vm.run("mkdir -p /tmp/dvram-zram")
+    for p in paths:
+        vm.put(p.read_bytes(), "/tmp/dvram-zram/" + p.name)
+    vm.run("apk --no-network --allow-untrusted add --no-scripts /tmp/dvram-zram/*.apk", timeout=45)
+    vm.run("modprobe zram")
+    z = vm.rpc("status")["zram"]
+    assert z["installed"] and not any(x["active"] for x in z["devices"]) and not z["boot"], z
+    assert_code(vm.rpc("zram_settings", {"size": "30x", "algorithm": "", "priority": ""}), False, "invalid_size")
+    assert_code(vm.rpc("zram_settings", {"size": "32", "algorithm": "x;bad", "priority": ""}),
+                False, "invalid_algorithm")
+    vm.run("uci set system.@system[0].hostname='dvram-pending-test'")
+    assert_code(vm.rpc("zram_settings", {"size": "32", "algorithm": "lzo", "priority": "90"}),
+                False, "pending_settings")
+    vm.run("test $(uci get system.@system[0].hostname) = dvram-pending-test && uci revert system")
+    out, _ = vm.run("uci -q show system")
+    before = {l for l in out.splitlines() if l.startswith("system.")}
+    assert_code(vm.rpc("zram_settings", {"size": "32", "algorithm": "lzo", "priority": "90"}),
+                True, "settings_saved")
+    out, _ = vm.run("uci -q show system")
+    after = {l for l in out.splitlines() if l.startswith("system.") and ".zram_" not in l}
+    assert before == after, (before, after)
+    assert_code(vm.rpc("zram_action", {"action": "enable"}), True, "zram_enable")
+    assert vm.rpc("status")["zram"]["boot"]
+    assert_code(vm.rpc("zram_action", {"action": "disable"}), True, "zram_disable")
+    assert not vm.rpc("status")["zram"]["boot"]
+    assert_code(vm.rpc("zram_action", {"action": "start"}), True, "zram_start")
+    active = next(d for d in vm.rpc("status")["zram"]["devices"] if d["active"])
+    assert active["capacity"] == 32*1024*1024 and active["priority"] == 90, active
+    assert_code(vm.rpc("zram_action", {"action": "compact"}), True, "zram_compact")
+    pressure = None
+    if pageout:
+        vm.put(pageout.read_bytes(), "/tmp/dvram-pageout")
+        vm.run("chmod 755 /tmp/dvram-pageout; /tmp/dvram-pageout >/tmp/dvram-pageout.log 2>&1 & testpid=$!")
+        try:
+            for _ in range(20):
+                pressure = next(d for d in vm.rpc("status")["zram"]["devices"] if d["active"])
+                if pressure["swapUsedKiB"] > 0:
+                    break
+                time.sleep(0.1)
+            assert pressure["swapUsedKiB"] > 0, vm.run("cat /tmp/dvram-pageout.log")[0]
+            assert_code(vm.rpc("zram_action", {"action": "stop"}), False, "swap_in_use")
+        finally:
+            vm.run('kill "$testpid" 2>/dev/null || true; wait "$testpid" 2>/dev/null || true')
+        sample = vm.rpc("status")
+        remaining = sum(d["swapUsedKiB"] for d in sample["zram"]["devices"] if d["active"])
+        if remaining:
+            # Drop the fixture-owned swap in this disposable VM, with ample available RAM.
+            assert sample["memory"]["MemAvailable"] > remaining + 32768, sample
+            vm.run("/etc/init.d/zram stop")
+            assert_code(vm.rpc("zram_action", {"action": "start"}), True, "zram_start")
+    assert_code(vm.rpc("zram_action", {"action": "stop"}), True, "zram_stop")
+    assert not any(d["active"] for d in vm.rpc("status")["zram"]["devices"])
+    assert_code(vm.rpc("zram_settings", {"size": "", "algorithm": "", "priority": ""}),
+                True, "settings_saved")
+    z = vm.rpc("status")["zram"]
+    assert z["size"] == z["algorithm"] == z["priority"] == "", z
+    return {"start_stop": True, "compaction": True, "boot_toggle": True,
+            "settings_roundtrip": True, "other_uci_keys_preserved": True,
+            "pending_uci_preserved": True, "active_device": active,
+            "stop_guard_with_live_swap": bool(pageout), "synthetic_pageout_device": pressure}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", required=True, type=Path, help="Verified raw 25.12.6 test image")
+    parser.add_argument("--package", type=Path, help="If absent, stage source files for a smoke test")
+    parser.add_argument("--translation", type=Path)
+    parser.add_argument("--upgrade-from", type=Path, help="Earlier test-only package with the same package name")
+    parser.add_argument("--key", type=Path, help="Local package signing public key")
+    parser.add_argument("--zram-packages", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--memory", type=int, default=192)
+    parser.add_argument("--browser", type=Path)
+    parser.add_argument("--pageout", type=Path)
+    parser.add_argument("--screenshot", type=Path)
+    args = parser.parse_args()
+    evidence = {"input": args.package.name if args.package else "source staging", "memory_mib": args.memory}
+    if args.package:
+        evidence["sha256"] = hashlib.sha256(args.package.read_bytes()).hexdigest()
+    with tempfile.TemporaryDirectory(prefix="dvram-vm-") as work:
+        vm = Guest(args.image, Path(work), args.memory)
+        try:
+            vm.boot()
+            version, _ = vm.run("grep DISTRIB_RELEASE /etc/openwrt_release")
+            assert "25.12.6" in version, version
+            evidence["openwrt"] = "25.12.6 x86_64"
+            pre = output_snapshot(vm)
+            space, _ = vm.run("printf 'USED=%s\\n' \"$(df -k /overlay | awk 'END {print $3}')\"")
+            used_before = parse_measure(space, "USED")
+            if args.package:
+                vm.put(args.package.read_bytes(), "/tmp/dvram.apk")
+                trust = "--allow-untrusted"
+                if args.key:
+                    vm.run("mkdir -p /tmp/dvram-keys && cp /etc/apk/keys/* /tmp/dvram-keys/")
+                    vm.put(args.key.read_bytes(), "/tmp/dvram-keys/dvram-cleaner-release.pem")
+                    trust = "--keys-dir /tmp/dvram-keys"
+                if args.upgrade_from:
+                    vm.put(args.upgrade_from.read_bytes(), "/tmp/dvram-older.apk")
+                    vm.run(f"apk --no-network {trust} add /tmp/dvram-older.apk", timeout=35)
+                    assert pre == output_snapshot(vm)
+                vm.run(f"apk --no-network {trust} add /tmp/dvram.apk", timeout=50)
+                if args.upgrade_from:
+                    vm.run("test ! -e /usr/share/dvram-test-r0 && test -x /usr/libexec/rpcd/dvram-cleaner")
+                    vm.run("apk --no-network list --installed luci-app-dvram-cleaner | grep -q 1.0.0-r1")
+                    evidence["synthetic_same_name_upgrade"] = True
+                evidence["verified_package_signature"] = bool(args.key)
+                if args.translation:
+                    vm.put(args.translation.read_bytes(), "/tmp/dvram-fa.apk")
+                    vm.run(f"apk --no-network {trust} add /tmp/dvram-fa.apk", timeout=40)
+            else:
+                stage_source(vm)
+            vm.run("/etc/init.d/rpcd reload && sleep 1 && ubus list dvram-cleaner | grep -qx dvram-cleaner",
+                   timeout=30)
+            assert pre == output_snapshot(vm), "Install changed UCI configuration, host name or swap."
+            evidence["unchanged_on_install"] = ["hostname", "/etc/config manifest", "/proc/swaps"]
+            space, _ = vm.run("printf 'USED=%s\\n' \"$(df -k /overlay | awk 'END {print $3}')\"")
+            evidence["overlay_used_delta_kib"] = parse_measure(space, "USED") - used_before
+            initial = vm.rpc("status")
+            assert initial["ok"] is True and initial["memory"]["MemAvailable"] > 0
+            assert not initial["zram"]["installed"]
+            evidence["initial_status"] = initial
+            evidence["access"] = access_checks(vm)
+            with vm.http("/luci-static/resources/view/dvram-cleaner.js") as response:
+                script = response.read()
+            assert b"dvram-cleaner" in script and b"setInterval" not in script
+            evidence["js_http_bytes"] = len(script)
+            if args.browser:
+                secret = secrets.token_urlsafe(20)
+                shadow = subprocess.run(["openssl", "passwd", "-6", "-stdin"],
+                                        input=secret+"\n", capture_output=True, text=True, check=True).stdout.strip()
+                vm.put(shadow.encode(), "/tmp/dvram-test-hash")
+                vm.run("""h=$(cat /tmp/dvram-test-hash); sed -i "s|^root:[^:]*:|root:$h:|" /etc/shadow; rm /tmp/dvram-test-hash""")
+                browser = ["node", str(ROOT / "tests/browser.mjs"), str(args.browser), f"http://127.0.0.1:{vm.port}"]
+                if args.screenshot:
+                    browser.append(str(args.screenshot))
+                result = subprocess.run(browser, capture_output=True, text=True, timeout=60,
+                                        env={**os.environ, "DVRAM_TEST_PASSWORD": secret})
+                if result.returncode:
+                    raise RuntimeError(result.stderr)
+                evidence["browser"] = json.loads(result.stdout)
+            assert_code(vm.rpc("reclaim", {"mode": "invalid"}), False, "invalid_mode")
+            assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_missing")
+            vm.run("test ! -e /var/run/dvram-cleaner.last")
+            before = time.monotonic()
+            result = vm.rpc("reclaim", {"mode": "all"})
+            evidence["reclaim_rpc_elapsed_ms"] = round((time.monotonic()-before)*1000, 1)
+            assert_code(result, True, "reclaimed")
+            cooldown = vm.rpc("reclaim", {"mode": "files"})
+            assert_code(cooldown, False, "cooldown")
+            assert 0 < cooldown["seconds"] <= 15
+            start = time.monotonic()
+            vm.run("i=0; while [ \"$i\" -lt 25 ]; do ubus call dvram-cleaner status >/dev/null || break; i=$((i+1)); done; test \"$i\" -eq 25",
+                   timeout=38)
+            evidence["status_mean_wall_ms_25_calls"] = round((time.monotonic()-start)*40, 1)
+            if args.package:
+                vm.put((ROOT / "tests/cache-faults.sh").read_bytes(), "/tmp/cache-faults.sh")
+                faults, _ = vm.run("sh /tmp/cache-faults.sh", timeout=30)
+                assert "DV_FAULT_OK" in faults
+                evidence["synthetic_cache_checks"] = ["sync failure", "sync before write", "all three modes", "cooldown", "concurrent lock"]
+            vm.run("test -z \"$(pidof dvram-cleaner 2>/dev/null)\"")
+            evidence["no_resident_process_after_requests"] = True
+            evidence["zram"] = zram_checks(vm, args.zram_packages, args.pageout) if args.zram_packages else "not exercised"
+            if args.package:
+                command = "apk --no-network del luci-app-dvram-cleaner"
+                if args.translation:
+                    command += " luci-i18n-dvram-cleaner-fa"
+                vm.run(command, timeout=30)
+                vm.run("test ! -f /usr/libexec/rpcd/dvram-cleaner && test ! -f /www/luci-static/resources/view/dvram-cleaner.js")
+                evidence["uninstall_files_removed"] = True
+        finally:
+            vm.close()
+    report = json.dumps(evidence, indent=2, ensure_ascii=False)
+    if args.output:
+        args.output.write_text(report+"\n", encoding="utf-8")
+    print(report)
+
+
+if __name__ == "__main__":
+    main()
