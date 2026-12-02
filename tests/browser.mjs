@@ -96,7 +96,7 @@ try {
 
 	await call('Runtime.enable');
 	await call('Page.enable');
-	await call('Page.navigate', { url: origin + '/cgi-bin/luci/admin/status/dvram-cleaner' });
+	await call('Page.navigate', { url: origin + '/cgi-bin/luci/admin/status/' + (process.env.DVRAM_TEST_ROUTE || 'dvram-cleaner') });
 	const landing = await waitFor(
 		"document.querySelector('#dvram-cleaner') ? 'app' : document.querySelector('[name=luci_password]') ? 'login' : ''",
 		'LuCI app or VM login did not render'

@@ -1,338 +1,325 @@
-#!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-only
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-only
 
-PATH=/usr/sbin:/usr/bin:/sbin:/bin
-export PATH
-umask 077
+import * as fs from 'fs';
+// FULL
+import { cursor } from 'uci';
+const init = '/etc/init.d/zram';
+// END FULL
+const cache = '/proc/sys/vm/drop_caches';
+const lockfile = '/var/lock/dvram-cleaner.lock';
+const stamp = '/var/run/dvram-cleaner.last';
+const methods = { status: {}, reclaim: { mode: '' } };
+// FULL
+const options = { size: 'zram_size_mb', algorithm: 'zram_comp_algo', priority: 'zram_priority' };
+methods.zram_action = { action: '' };
+methods.zram_settings = { size: '', algorithm: '', priority: '' };
+// END FULL
 
-[ "$1" != list ] || {
-	printf '%s\n' '{"status":{},"reclaim":{"mode":""},"zram_action":{"action":""},"zram_settings":{"size":"","algorithm":"","priority":""}}'
-	exit 0
+function reply(code, ok) {
+	return { ok: !!ok, code };
 }
 
-# shellcheck source=/dev/null
-. /usr/share/libubox/jshn.sh
-
-zram_init=/etc/init.d/zram
-lock=/var/lock/dvram-cleaner.lock
-stamp=/var/run/dvram-cleaner.last
-
-reply() {
-	json_init
-	json_add_boolean ok "$1"
-	json_add_string code "$2"
-	if [ -n "$3" ]; then
-		json_add_int seconds "$3"
-	fi
-	json_dump
+function read(path) {
+	return fs.readfile(path);
 }
 
-uint() {
-	case "$1" in
-		''|*[!0-9]*) return 1 ;;
-		*) return 0 ;;
-	esac
+function write(path, value) {
+	const fd = fs.open(path, 'w');
+	if (!fd)
+		return false;
+
+	// stdio may buffer the write. Check the flush before reporting kernel success.
+	const ok = fd.write(value) == length(value) && fd.flush();
+	fd.close();
+	return ok;
 }
 
-setting() {
-	uci -q get "system.@system[0].zram_$1" 2>/dev/null || :
+function fields(text) {
+	return split(trim(text ?? ''), /\s+/);
 }
 
-memory() {
-	local key value rest
-	json_add_object memory
-	while read -r key value rest; do
-		case "$key" in
-			MemTotal:|MemAvailable:|MemFree:|Cached:|Buffers:|SReclaimable:|Dirty:|SwapTotal:|SwapFree:|Shmem:)
-				uint "$value" && json_add_int "${key%:}" "$value"
-				;;
-		esac
-	done < /proc/meminfo
-	json_close_object
+function counters(text, names) {
+	const out = {};
+	for (let line in split(text, '\n')) {
+		const part = match(line, /^(\w+):?\s+([0-9]+)/);
+		if (part && index(names, part[1]) >= 0)
+			out[part[1]] = int(part[2]);
+	}
+	return out;
 }
 
-swap_state() {
-	local path _type _size used priority _rest
-	swap_active=0
-	swap_used=0
-	swap_priority=0
-	[ -r /proc/swaps ] || return 0
-	while read -r path _type _size used priority _rest; do
-		[ "$path" = "/dev/$1" ] || continue
-		swap_active=1
-		swap_used=$used
-		swap_priority=$priority
-		break
-	done < /proc/swaps
+// FULL
+function swaps() {
+	const text = read('/proc/swaps');
+	if (text == null)
+		return null;
+
+	const out = {};
+	for (let line in split(text, '\n')) {
+		const part = match(line, /^\/dev\/(zram[0-9]+)\s+\S+\s+\d+\s+([0-9]+)\s+(-?[0-9]+)/);
+		if (part)
+			out[part[1]] = { used: int(part[2]), priority: int(part[3]) };
+	}
+	return out;
 }
 
-zram_status() {
-	local dev name size orig compressed allocated limit peak same compacted freed
-	local _other _reads _writes _invalid algo available active_algo
-	local swap_active swap_used swap_priority
-	json_add_object zram
-	if [ -x "$zram_init" ]; then
-		json_add_boolean installed 1
-		if "$zram_init" enabled >/dev/null 2>&1; then
-			json_add_boolean boot 1
-		else
-			json_add_boolean boot 0
-		fi
-		json_add_string size "$(setting size_mb)"
-		json_add_string priority "$(setting priority)"
-		json_add_string algorithm "$(setting comp_algo)"
-	else
-		json_add_boolean installed 0
-	fi
-	json_add_array devices
-	for dev in /sys/block/zram[0-9]*; do
-		[ -r "$dev/disksize" ] || continue
-		name=${dev##*/}
-		swap_state "$name"
-		read -r size < "$dev/disksize" || size=0
-		orig=0 compressed=0 allocated=0 limit=0 peak=0 same=0 compacted=0 freed=0
-		if [ -r "$dev/mm_stat" ]; then
-			read -r orig compressed allocated limit peak same compacted _other < "$dev/mm_stat" || :
-		fi
-		if [ -r "$dev/io_stat" ]; then
-			read -r _reads _writes _invalid freed _other < "$dev/io_stat" || :
-		fi
-		available=
-		active_algo=
-		if [ -r "$dev/comp_algorithm" ]; then
-			read -r available < "$dev/comp_algorithm" || :
-			for algo in $available; do
-				case "$algo" in
-					\[*\]) active_algo=${algo#\[}; active_algo=${active_algo%\]} ;;
-				esac
-			done
-		fi
-		json_add_object ''
-		json_add_string name "$name"
-		json_add_boolean active "$swap_active"
-		json_add_int swapUsedKiB "$swap_used"
-		json_add_int priority "$swap_priority"
-		json_add_int capacity "$size"
-		json_add_int original "$orig"
-		json_add_int compressed "$compressed"
-		json_add_int allocated "$allocated"
-		json_add_int peak "$peak"
-		json_add_int limit "$limit"
-		json_add_int samePages "$same"
-		json_add_int compactedPages "$compacted"
-		json_add_int freedPages "$freed"
-		json_add_string algorithm "$active_algo"
-		json_add_string algorithms "$available"
-		json_close_object
-	done
-	json_close_array
-	json_close_object
+// END FULL
+
+function run(...argv) {
+	// Forward argument vectors unchanged, while keeping rpcd's stdout JSON-only.
+	return system(['/bin/sh', '-c', 'exec "$@" >/dev/null 2>&1', 'dvram-cleaner', ...argv]);
 }
 
-status() {
-	local key value rest
-	[ -r /proc/meminfo ] || { reply 0 proc_unavailable; return; }
-	json_init
-	json_add_boolean ok 1
-	memory
-	if [ -r /proc/vmstat ]; then
-		json_add_object counters
-		while read -r key value rest; do
-			case "$key" in
-				oom_kill|pswpin|pswpout)
-					uint "$value" && json_add_int "$key" "$value"
-					;;
-			esac
-		done < /proc/vmstat
-		json_close_object
-	fi
-	zram_status
-	json_dump
+// FULL
+function enabled() {
+	return run(init, 'enabled') == 0;
 }
 
-locked() {
-	command -v flock >/dev/null 2>&1 || { reply 0 lock_failed; return; }
-	mkdir -p /var/lock /var/run || { reply 0 lock_failed; return; }
-	{
-		flock -n 9 || { reply 0 busy; return; }
-		"$@"
-	} 9>"$lock" || reply 0 lock_failed
+function devices() {
+	return fs.glob('/sys/block/zram[0-9]*');
 }
 
-reclaim() {
-	local mode value now last rest elapsed
-	json_get_var mode mode
-	case "$mode" in
-		files) value=1 ;;
-		slab) value=2 ;;
-		all) value=3 ;;
-		*) reply 0 invalid_mode; return ;;
-	esac
-	[ -w /proc/sys/vm/drop_caches ] || { reply 0 cache_unavailable; return; }
-	if read -r now rest < /proc/uptime; then
-		now=${now%%.*}
-		if uint "$now" && [ -r "$stamp" ] && read -r last < "$stamp" &&
-		   uint "$last" && [ "$now" -ge "$last" ]; then
-			elapsed=$((now - last))
-			if [ "$elapsed" -lt 15 ]; then
-				reply 0 cooldown "$((15 - elapsed))"
-				return
-			fi
-		fi
-	fi
-	sync >/dev/null 2>&1 || { reply 0 sync_failed; return; }
-	if ! (printf '%s\n' "$value" > /proc/sys/vm/drop_caches) 2>/dev/null; then
-		reply 0 reclaim_failed
-		return
-	fi
-	if read -r now rest < /proc/uptime; then
-		now=${now%%.*}
-		if uint "$now"; then
-			printf '%s\n' "$now" > "$stamp" 2>/dev/null || :
-		fi
-	fi
-	reply 1 reclaimed
+function zram() {
+	const result = { installed: !!fs.access(init, 'x'), devices: [] };
+	if (result.installed) {
+		result.boot = enabled();
+		const config = cursor();
+		const section = config.get_first('system', 'system');
+		for (let key in keys(options))
+			result[key] = config.get('system', section, options[key]) ?? '';
+	}
+
+	const active = swaps() ?? {};
+	for (let dev in devices()) {
+		const capacity = read(dev + '/disksize');
+		if (capacity == null)
+			continue;
+
+		const name = substr(dev, length('/sys/block/'));
+		const swap = active[name];
+		const stats = fields(read(dev + '/mm_stat'));
+		const io = fields(read(dev + '/io_stat'));
+		const algorithms = trim(read(dev + '/comp_algorithm') ?? '');
+
+		push(result.devices, {
+			name, active: !!swap, swapUsedKiB: swap?.used ?? 0, priority: swap?.priority ?? 0,
+			capacity: int(capacity), original: int(stats[0]), compressed: int(stats[1]),
+			allocated: int(stats[2]), limit: int(stats[3]), peak: int(stats[4]),
+			samePages: int(stats[5]), compactedPages: int(stats[6]), freedPages: int(io[3]),
+			algorithm: match(algorithms, /\[([^\]]+)\]/)?.[1] ?? '', algorithms
+		});
+	}
+	return result;
 }
 
-scan_zram_swaps() {
-	local path _type _size used priority _rest
-	zram_active=0
-	zram_in_use=0
-	[ -r /proc/swaps ] || return 1
-	while read -r path _type _size used priority _rest; do
-		case "$path" in
-			/dev/zram[0-9]*)
-				uint "$used" || return 1
-				zram_active=1
-				[ "$used" -eq 0 ] || zram_in_use=1
-				;;
-		esac
-	done < /proc/swaps
+// END FULL
+
+function status() {
+	const text = read('/proc/meminfo');
+	if (text == null)
+		return reply('proc_unavailable');
+
+	const memory = counters(text, [
+		'MemTotal', 'MemAvailable', 'MemFree', 'Cached', 'Buffers', 'SReclaimable',
+		'Dirty', 'SwapTotal', 'SwapFree', 'Shmem'
+	]);
+	const vmstat = read('/proc/vmstat');
+	const result = { ok: true, memory };
+	// FULL
+	result.zram = zram();
+	// END FULL
+	if (vmstat != null)
+		result.counters = counters(vmstat, ['oom_kill', 'pswpin', 'pswpout']);
+	return result;
 }
 
-compact_zram() {
-	local path _type _size _used _priority _rest name
-	while read -r path _type _size _used _priority _rest; do
-		case "$path" in
-			/dev/zram[0-9]*)
-				name=${path##*/}
-				uint "${name#zram}" || return 1
-				(printf '1\n' > "/sys/block/$name/compact") 2>/dev/null || return 1
-				;;
-		esac
-	done < /proc/swaps
+function uptime() {
+	return int(fields(read('/proc/uptime'))[0]);
 }
 
-zram_action() {
-	local action zram_active zram_in_use
-	json_get_var action action
-	[ -x "$zram_init" ] || { reply 0 zram_missing; return; }
-	scan_zram_swaps || { reply 0 proc_unavailable; return; }
-	case "$action" in
-		start)
-			[ "$zram_active" -eq 0 ] || { reply 1 already_active; return; }
-			;;
-		stop)
-			[ "$zram_active" -eq 1 ] || { reply 1 already_stopped; return; }
-			[ "$zram_in_use" -eq 0 ] || { reply 0 swap_in_use; return; }
-			;;
-		compact)
-			[ "$zram_active" -eq 1 ] || { reply 0 zram_inactive; return; }
-			if compact_zram; then reply 1 zram_compact; else reply 0 zram_action_failed; fi
-			return
-			;;
-		enable|disable) ;;
-		*) reply 0 invalid_action; return ;;
-	esac
-	if ! "$zram_init" "$action" >/dev/null 2>&1; then
-		reply 0 zram_action_failed
-		return
-	fi
-	scan_zram_swaps || { reply 0 proc_unavailable; return; }
-	case "$action" in
-		start) [ "$zram_active" -eq 1 ] || { reply 0 zram_action_failed; return; } ;;
-		stop) [ "$zram_active" -eq 0 ] || { reply 0 zram_action_failed; return; } ;;
-		enable) "$zram_init" enabled >/dev/null 2>&1 || { reply 0 zram_action_failed; return; } ;;
-		disable) if "$zram_init" enabled >/dev/null 2>&1; then reply 0 zram_action_failed; return; fi ;;
-	esac
-	reply 1 "zram_$action"
+function reclaim(args) {
+	const value = { files: '1\n', slab: '2\n', all: '3\n' }[args.mode];
+	if (type(value) != 'string')
+		return reply('invalid_mode');
+	if (!fs.access(cache, 'w'))
+		return reply('cache_unavailable');
+
+	const now = uptime();
+	const last = read(stamp);
+	const age = now - int(last);
+	if (last != null && match(last, /^\d+\s*$/) && age >= 0 && age < 15)
+		return { ok: false, code: 'cooldown', seconds: 15 - age };
+
+	if (run('/bin/sync'))
+		return reply('sync_failed');
+	if (!write(cache, value))
+		return reply('reclaim_failed');
+
+	write(stamp, uptime() + '\n');
+	return reply('reclaimed', true);
 }
 
-decimal() {
-	uint "$1" && [ "${#1}" -le 8 ] || return 1
-	case "$1" in 0[0-9]*) return 1 ;; esac
-	return 0
+// FULL
+function zram_action(args) {
+	if (!fs.access(init, 'x'))
+		return reply('zram_missing');
+
+	const action = args.action;
+	const active = swaps();
+	if (!active)
+		return reply('proc_unavailable');
+	const names = keys(active);
+
+	switch (action) {
+	case 'start':
+		if (length(names))
+			return reply('already_active', true);
+		break;
+	case 'stop':
+		if (!length(names))
+			return reply('already_stopped', true);
+		for (let name in names)
+			if (active[name].used)
+				return reply('swap_in_use');
+		break;
+	case 'compact':
+		if (!length(names))
+			return reply('zram_inactive');
+		for (let name in names)
+			if (!write('/sys/block/' + name + '/compact', '1\n'))
+				return reply('zram_action_failed');
+		return reply('zram_compact', true);
+	case 'enable':
+	case 'disable':
+		break;
+	default:
+		return reply('invalid_action');
+	}
+
+	if (run(init, action))
+		return reply('zram_action_failed');
+
+	const after = swaps();
+	if (!after)
+		return reply('proc_unavailable');
+	if ((action == 'start' && !length(keys(after))) ||
+	    (action == 'stop' && length(keys(after))) ||
+	    (action == 'enable' && !enabled()) || (action == 'disable' && enabled()))
+		return reply('zram_action_failed');
+
+	return reply('zram_' + action, true);
 }
 
-valid_algorithm() {
-	local current token dev
-	case "$1" in ''|lzo) return 0 ;; esac
-	for dev in /sys/block/zram[0-9]*/comp_algorithm; do
-		[ -r "$dev" ] || continue
-		read -r current < "$dev" || continue
-		for token in $current; do
-			token=${token#\[}
-			token=${token%\]}
-			[ "$token" != "$1" ] || return 0
-		done
-	done
-	return 1
+function pending(config) {
+	return length(config.changes('system')?.system ?? []) > 0;
 }
 
-set_option() {
-	local dir="$1" key="system.@system[0].zram_$2" value="$3"
-	if [ -n "$value" ]; then
-		uci -q -t "$dir" set "$key=$value"
-	elif uci -q -t "$dir" get "$key" >/dev/null 2>&1; then
-		uci -q -t "$dir" delete "$key"
-	fi
+function decimal(text) {
+	return text == '' || match(text, /^(0|[1-9][0-9]{0,7})$/);
 }
 
-zram_settings() {
-	local size priority algorithm ram dir changes
-	json_get_var size size
-	json_get_var algorithm algorithm
-	json_get_var priority priority
-	[ -x "$zram_init" ] || { reply 0 zram_missing; return; }
-	ram=$(awk '$1 == "MemTotal:" { print int($2 / 512); exit }' /proc/meminfo)
-	if [ -n "$size" ] && { ! decimal "$size" || ! uint "$ram" ||
-	   [ "$size" -lt 1 ] || [ "$size" -gt "$ram" ]; }; then
-		reply 0 invalid_size
-		return
-	fi
-	if [ -n "$priority" ] && { ! decimal "$priority" || [ "$priority" -gt 32767 ]; }; then
-		reply 0 invalid_priority
-		return
-	fi
-	valid_algorithm "$algorithm" || { reply 0 invalid_algorithm; return; }
-	changes=$(uci -q changes system 2>/dev/null) || { reply 0 settings_failed; return; }
-	[ -z "$changes" ] || { reply 0 pending_settings; return; }
-	dir=$(mktemp -d /tmp/dvram-cleaner.XXXXXX) || { reply 0 settings_failed; return; }
-	if set_option "$dir" size_mb "$size" &&
-	   set_option "$dir" comp_algo "$algorithm" &&
-	   set_option "$dir" priority "$priority" &&
-	   changes=$(uci -q changes system 2>/dev/null) && [ -z "$changes" ] &&
-	   uci -q -t "$dir" commit system; then
-		rm -rf "$dir"
-		reply 1 settings_saved
-	else
-		rm -rf "$dir"
-		reply 0 settings_failed
-	fi
+function algorithm_ok(name) {
+	if (name == '' || name == 'lzo')
+		return true;
+	for (let dev in devices())
+		for (let algo in fields(read(dev + '/comp_algorithm')))
+			if (replace(algo, /[\[\]]/g, '') == name)
+				return true;
+	return false;
 }
 
-[ "$1" = call ] || exit 1
-case "$2" in
-	status) status ;;
-	reclaim|zram_action|zram_settings)
-		# rpcd supplies one JSON object. The method table above restricts its schema.
-		if read -r input || [ -n "$input" ]; then
-			json_load "$input" 2>/dev/null || { reply 0 invalid_request; exit 0; }
-		else
-			reply 0 invalid_request
-			exit 0
-		fi
-		locked "$2"
-		;;
-	*) reply 0 invalid_action ;;
-esac
+function commit_settings(dir, values) {
+	// Keep UCI's staging directory private for this explicit settings change.
+	const command = ['/sbin/uci', '-q', '-t', dir];
+	for (let key in keys(options)) {
+		const option = 'system.@system[0].' + options[key];
+		if (values[key] != '') {
+			if (run(...command, 'set', option + '=' + values[key]))
+				return false;
+		}
+		else if (!run(...command, 'get', option) && run(...command, 'delete', option))
+			return false;
+	}
+	return !pending(cursor()) && !run(...command, 'commit', 'system');
+}
+
+function zram_settings(args) {
+	if (!fs.access(init, 'x'))
+		return reply('zram_missing');
+
+	const size = args.size ?? '';
+	const priority = args.priority ?? '';
+	const algorithm = args.algorithm ?? '';
+	const ram = counters(read('/proc/meminfo') ?? '', ['MemTotal']).MemTotal ?? 0;
+	if (size != '' && (!decimal(size) || int(size) < 1 || int(size) > int(ram / 512)))
+		return reply('invalid_size');
+	if (priority != '' && (!decimal(priority) || int(priority) > 32767))
+		return reply('invalid_priority');
+	if (!algorithm_ok(algorithm))
+		return reply('invalid_algorithm');
+
+	if (pending(cursor()))
+		return reply('pending_settings');
+
+	const dir = fs.mkdtemp('/tmp/dvram-cleaner.XXXXXX');
+	if (!dir)
+		return reply('settings_failed');
+	let saved = false;
+	try {
+		saved = commit_settings(dir, { size, priority, algorithm });
+	}
+	catch (error) {
+		saved = false;
+	}
+	fs.unlink(dir + '/system');
+	fs.rmdir(dir);
+	return saved ? reply('settings_saved', true) : reply('settings_failed');
+}
+
+// END FULL
+
+function mutate(action) {
+	let args;
+	try {
+		args = json(fs.stdin);
+	}
+	catch (error) {
+		return reply('invalid_request');
+	}
+	if (type(args) != 'object')
+		return reply('invalid_request');
+	if (!fs.access('/var/lock') && !fs.mkdir('/var/lock', 0755))
+		return reply('lock_failed');
+
+	const lock = fs.open(lockfile, 'a', 0600);
+	if (!lock)
+		return reply('lock_failed');
+	let result;
+	try {
+		result = lock.lock('xn') ? action(args) : reply('busy');
+	}
+	catch (error) {
+		result = reply('invalid_request');
+	}
+	lock.close();
+	return result;
+}
+
+let result;
+if (ARGV[0] == 'list')
+	result = methods;
+else if (ARGV[0] == 'call') {
+	switch (ARGV[1]) {
+	case 'status': result = status(); break;
+	case 'reclaim': result = mutate(reclaim); break;
+	// FULL
+	case 'zram_action': result = mutate(zram_action); break;
+	case 'zram_settings': result = mutate(zram_settings); break;
+	// END FULL
+	default: result = reply('invalid_action'); break;
+	}
+}
+else
+	exit(1);
+printf('%J\n', result);

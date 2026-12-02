@@ -3,13 +3,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-dvram-cleaner
-PKG_VERSION:=1.0.0
+PKG_VERSION:=1.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only
 
 LUCI_TITLE:=Dvram Cleaner
 LUCI_DESCRIPTION:=On-demand kernel cache reclaim and optional native zram control
-LUCI_DEPENDS:=+luci-base +rpcd +jshn +uci +@BUSYBOX_CONFIG_FLOCK
+LUCI_DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +uci
 LUCI_PKGARCH:=all
 
 # Use the same explicit rpcd registration as the standalone signed APK.

@@ -120,7 +120,10 @@ class Guest:
 
     def rpc(self, method: str, data: dict | None = None) -> dict:
         cmd = f"ubus call {UBUS} {method} {shlex.quote(json.dumps(data or {}, separators=(',', ':')))}"
-        out, _ = self.run(cmd)
+        out, rc = self.run(cmd, check=False)
+        if rc:
+            fallback, _ = self.run(f"/usr/libexec/rpcd/{UBUS} call {method} </dev/null", check=False)
+            raise RuntimeError(f"ubus {method} failed ({rc}): {out}\n{fallback}")
         start = out.find("\n{")
         if start < 0:
             raise RuntimeError(f"No ubus JSON in {out!r}")
@@ -271,20 +274,32 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
 
 
 def main() -> None:
+    global UBUS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, type=Path, help="Verified raw 25.12.6 test image")
     parser.add_argument("--package", type=Path, help="If absent, stage source files for a smoke test")
     parser.add_argument("--translation", type=Path)
-    parser.add_argument("--upgrade-from", type=Path, help="Earlier test-only package with the same package name")
+    parser.add_argument("--upgrade-from", type=Path, help="Earlier package with the same name")
+    parser.add_argument("--upgrade-translation", type=Path, help="Optional earlier translation to upgrade together")
     parser.add_argument("--key", type=Path, help="Local package signing public key")
     parser.add_argument("--zram-packages", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--memory", type=int, default=192)
     parser.add_argument("--browser", type=Path)
+    parser.add_argument("--edition", choices=["full", "lite"], default="full")
+    parser.add_argument("--skip-faults", action="store_true", help="Use with the historical shell-RPC package")
     parser.add_argument("--pageout", type=Path)
+    parser.add_argument("--cost-probe", type=Path)
     parser.add_argument("--screenshot", type=Path)
     args = parser.parse_args()
-    evidence = {"input": args.package.name if args.package else "source staging", "memory_mib": args.memory}
+    if args.upgrade_translation and not (args.upgrade_from and args.translation):
+        parser.error("--upgrade-translation requires --upgrade-from and --translation")
+    lite = args.edition == "lite"
+    UBUS = "dvram-cleaner-lite" if lite else "dvram-cleaner"
+    app_name = "luci-app-" + UBUS
+    translation_name = "luci-i18n-" + UBUS + "-fa"
+    evidence = {"input": args.package.name if args.package else "source staging", "memory_mib": args.memory,
+                "edition": args.edition}
     if args.package:
         evidence["sha256"] = hashlib.sha256(args.package.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory(prefix="dvram-vm-") as work:
@@ -297,6 +312,8 @@ def main() -> None:
             pre = output_snapshot(vm)
             space, _ = vm.run("printf 'USED=%s\\n' \"$(df -k /overlay | awk 'END {print $3}')\"")
             used_before = parse_measure(space, "USED")
+            db, _ = vm.run("printf 'DB=%s\\n' \"$(du -sk /overlay/upper/lib/apk/db 2>/dev/null | awk '{print $1+0}'; true)\"")
+            db_before = int(re.search(r"^DB=(\d*)$", db, re.M).group(1) or "0")
             if args.package:
                 vm.put(args.package.read_bytes(), "/tmp/dvram.apk")
                 trust = "--allow-untrusted"
@@ -306,31 +323,45 @@ def main() -> None:
                     trust = "--keys-dir /tmp/dvram-keys"
                 if args.upgrade_from:
                     vm.put(args.upgrade_from.read_bytes(), "/tmp/dvram-older.apk")
-                    vm.run(f"apk --no-network {trust} add /tmp/dvram-older.apk", timeout=35)
+                    old_packages = "/tmp/dvram-older.apk"
+                    if args.upgrade_translation:
+                        vm.put(args.upgrade_translation.read_bytes(), "/tmp/dvram-older-fa.apk")
+                        old_packages += " /tmp/dvram-older-fa.apk"
+                    vm.run(f"apk --no-network {trust} add {old_packages}", timeout=35)
                     assert pre == output_snapshot(vm)
-                vm.run(f"apk --no-network {trust} add /tmp/dvram.apk", timeout=50)
-                if args.upgrade_from:
-                    vm.run("test ! -e /usr/share/dvram-test-r0 && test -x /usr/libexec/rpcd/dvram-cleaner")
-                    vm.run("apk --no-network list --installed luci-app-dvram-cleaner | grep -q 1.0.0-r1")
-                    evidence["synthetic_same_name_upgrade"] = True
-                evidence["verified_package_signature"] = bool(args.key)
+                packages = "/tmp/dvram.apk"
                 if args.translation:
                     vm.put(args.translation.read_bytes(), "/tmp/dvram-fa.apk")
-                    vm.run(f"apk --no-network {trust} add /tmp/dvram-fa.apk", timeout=40)
+                    packages += " /tmp/dvram-fa.apk"
+                vm.run(f"apk --no-network {trust} add {packages}", timeout=50)
+                if args.upgrade_from:
+                    vm.run(f"test ! -e /usr/share/dvram-test-r0 && test -x /usr/libexec/rpcd/{UBUS}")
+                    vm.run(f"apk --no-network list --installed {app_name} | grep -Fq {shlex.quote(args.package.stem)}")
+                    evidence["upgrade_from"] = args.upgrade_from.name
+                if args.upgrade_translation:
+                    vm.run(f"apk --no-network list --installed {translation_name} | grep -Fq {shlex.quote(args.translation.stem)}")
+                    evidence["translation_upgrade_from"] = args.upgrade_translation.name
+                evidence["verified_package_signature"] = bool(args.key)
             else:
                 stage_source(vm)
-            vm.run("/etc/init.d/rpcd reload && sleep 1 && ubus list dvram-cleaner | grep -qx dvram-cleaner",
+            vm.run(f"/etc/init.d/rpcd reload && sleep 1 && ubus list {UBUS} | grep -qx {UBUS}",
                    timeout=30)
             assert pre == output_snapshot(vm), "Install changed UCI configuration, host name or swap."
             evidence["unchanged_on_install"] = ["hostname", "/etc/config manifest", "/proc/swaps"]
             space, _ = vm.run("printf 'USED=%s\\n' \"$(df -k /overlay | awk 'END {print $3}')\"")
             evidence["overlay_used_delta_kib"] = parse_measure(space, "USED") - used_before
+            db, _ = vm.run("printf 'DB=%s\\n' \"$(du -sk /overlay/upper/lib/apk/db 2>/dev/null | awk '{print $1+0}'; true)\"")
+            evidence["overlay_apk_database_delta_kib"] = int(re.search(r"^DB=(\d*)$", db, re.M).group(1) or "0") - db_before
             initial = vm.rpc("status")
             assert initial["ok"] is True and initial["memory"]["MemAvailable"] > 0
-            assert not initial["zram"]["installed"]
+            if lite:
+                methods, _ = vm.run(f"ubus -v list {UBUS}")
+                assert '"status"' in methods and '"reclaim"' in methods and "zram_action" not in methods, methods
+            else:
+                assert not initial["zram"]["installed"]
             evidence["initial_status"] = initial
             evidence["access"] = access_checks(vm)
-            with vm.http("/luci-static/resources/view/dvram-cleaner.js") as response:
+            with vm.http(f"/luci-static/resources/view/{UBUS}.js") as response:
                 script = response.read()
             assert b"dvram-cleaner" in script and b"setInterval" not in script
             evidence["js_http_bytes"] = len(script)
@@ -344,12 +375,13 @@ def main() -> None:
                 if args.screenshot:
                     browser.append(str(args.screenshot))
                 result = subprocess.run(browser, capture_output=True, text=True, timeout=60,
-                                        env={**os.environ, "DVRAM_TEST_PASSWORD": secret})
+                                        env={**os.environ, "DVRAM_TEST_PASSWORD": secret, "DVRAM_TEST_ROUTE": UBUS})
                 if result.returncode:
                     raise RuntimeError(result.stderr)
                 evidence["browser"] = json.loads(result.stdout)
             assert_code(vm.rpc("reclaim", {"mode": "invalid"}), False, "invalid_mode")
-            assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_missing")
+            if not lite:
+                assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_missing")
             vm.run("test ! -e /var/run/dvram-cleaner.last")
             before = time.monotonic()
             result = vm.rpc("reclaim", {"mode": "all"})
@@ -359,23 +391,32 @@ def main() -> None:
             assert_code(cooldown, False, "cooldown")
             assert 0 < cooldown["seconds"] <= 15
             start = time.monotonic()
-            vm.run("i=0; while [ \"$i\" -lt 25 ]; do ubus call dvram-cleaner status >/dev/null || break; i=$((i+1)); done; test \"$i\" -eq 25",
+            vm.run(f"i=0; while [ \"$i\" -lt 25 ]; do ubus call {UBUS} status >/dev/null || break; i=$((i+1)); done; test \"$i\" -eq 25",
                    timeout=38)
             evidence["status_mean_wall_ms_25_calls"] = round((time.monotonic()-start)*40, 1)
-            if args.package:
+            if args.cost_probe:
+                vm.put(args.cost_probe.read_bytes(), "/tmp/status-cost")
+                vm.run("chmod 0755 /tmp/status-cost")
+                sample, _ = vm.run(f"/tmp/status-cost /usr/libexec/rpcd/{UBUS}")
+                evidence["status_worker_cost_25_calls"] = {
+                    "mean_cpu_us": parse_measure(sample, "CPU_US"),
+                    "mean_elapsed_us": parse_measure(sample, "WALL_US"),
+                    "peak_rss_kib": parse_measure(sample, "PEAK_KIB")
+                }
+            if args.package and not args.skip_faults:
                 vm.put((ROOT / "tests/cache-faults.sh").read_bytes(), "/tmp/cache-faults.sh")
-                faults, _ = vm.run("sh /tmp/cache-faults.sh", timeout=30)
+                faults, _ = vm.run(f"sh /tmp/cache-faults.sh {UBUS}", timeout=30)
                 assert "DV_FAULT_OK" in faults
-                evidence["synthetic_cache_checks"] = ["sync failure", "sync before write", "all three modes", "cooldown", "concurrent lock"]
-            vm.run("test -z \"$(pidof dvram-cleaner 2>/dev/null)\"")
+                evidence["synthetic_cache_checks"] = ["sync failure", "sync before write", "kernel write failure", "all three modes", "cooldown", "concurrent lock"]
+            vm.run(f"test -z \"$(pidof {UBUS} 2>/dev/null)\"")
             evidence["no_resident_process_after_requests"] = True
             evidence["zram"] = zram_checks(vm, args.zram_packages, args.pageout) if args.zram_packages else "not exercised"
             if args.package:
-                command = "apk --no-network del luci-app-dvram-cleaner"
+                command = f"apk --no-network del {app_name}"
                 if args.translation:
-                    command += " luci-i18n-dvram-cleaner-fa"
+                    command += " " + translation_name
                 vm.run(command, timeout=30)
-                vm.run("test ! -f /usr/libexec/rpcd/dvram-cleaner && test ! -f /www/luci-static/resources/view/dvram-cleaner.js")
+                vm.run(f"test ! -f /usr/libexec/rpcd/{UBUS} && test ! -f /www/luci-static/resources/view/{UBUS}.js")
                 evidence["uninstall_files_removed"] = True
         finally:
             vm.close()

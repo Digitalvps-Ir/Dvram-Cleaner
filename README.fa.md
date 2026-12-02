@@ -1,62 +1,75 @@
 # Dvram Cleaner
 
-افزونهٔ مستقل LuCI برای OpenWrt 25.12. صفحه از مسیر **Status → Dvram Cleaner** باز می‌شود. بستهٔ اصلی و ترجمهٔ فارسی جداگانه منتشر می‌شوند.
+افزونهٔ مستقل LuCI برای OpenWrt 25.12. هر دو نسخه پاک‌سازی را فقط پس از تأیید کاربر اجرا می‌کنند.
 
-## قابلیت‌ها
+| نسخه | کاربرد | مسیر در LuCI |
+|---|---|---|
+| **Lite** | نمایش RAM قابل‌استفاده، RAM کل، کش، Swap و OOM. پاک‌سازی دستی کش فایل، slab یا هردو. | **Status → Dvram Cleaner Lite** |
+| **Full** | قابلیت‌های Lite و اطلاعات کامل، تنظیمات و کنترل‌های zram. نام بسته و مسیر نسخهٔ 1.0 برای ارتقای مستقیم حفظ شده است. | **Status → Dvram Cleaner** |
 
-| قابلیت | رفتار |
-|---|---|
-| وضعیت حافظه | RAM کل، قابل‌استفاده و آزاد، کش فایل، slab قابل‌بازیابی، صفحات نوشته‌نشده، Swap و شمارنده‌های OOM و Swap از زمان بوت |
-| پاک‌سازی دستی | کش فایل، slab یا هردو. پس از تأیید کاربر ابتدا `sync` اجرا می‌شود. نتیجهٔ فرمان و پاسخ هسته جداگانه بررسی می‌شوند. |
-| حفاظت از عملیات | قفل برای درخواست‌های هم‌زمان و فاصلهٔ ۱۵ ثانیه‌ای بین دو پاک‌سازی موفق. فایل زمان و قفل در فضای موقت ایجاد می‌شوند. |
-| وضعیت zram | ظرفیت منطقی، Swap استفاده‌شده، دادهٔ اولیه و فشرده، RAM تخصیص‌یافته، سربار، نسبت فشرده‌سازی و شمارنده‌های صفحات |
-| کنترل zram | شروع، توقف زمانی که Swap آن خالی است، فشرده‌سازی مجدد، فعال‌سازی یا غیرفعال‌سازی هنگام بوت |
-| تنظیمات zram | اندازه، الگوریتم موجود در هسته و اولویت Swap. ذخیرهٔ این گزینه‌ها با تأیید جداگانه انجام می‌شود و در راه‌اندازی بعدی zram اعمال می‌شود. |
+## رفتار نصب و اجرا
 
-**نصب با حالت غیرفعال و بدون تغییر تنظیمات انجام می‌شود.** نصب برنامه به‌تنهایی zram را نصب نمی‌کند و عملیات پاک‌سازی، بازخوانی شبکه، تغییر نام روتر، تغییر DNS، تغییر مخزن بسته‌ها و راه‌اندازی دوبارهٔ روتر ندارد. صفحه در بار اول، با زدن دکمهٔ به‌روزرسانی و بعد از یک عملیات، یک Snapshot می‌گیرد. افزونه سرویس دائمی، Cron، تایمر خودکار و فایل لاگ اختصاصی ندارد.
+بسته‌ها مستقل از \`zram-swap\` هستند. نام روتر، فایل‌های تنظیمات سیستم، DNS، شبکه و رفتار Swap هنگام نصب حفظ می‌شوند. ثبت RPC با دستور صریح \`/etc/init.d/rpcd reload\` پس از نصب انجام می‌شود.
 
-اگر zram رسمی از قبل نصب باشد، تنظیمات و رفتار فعلی آن تا اجرای یک اقدام تأییدشدهٔ خودت حفظ می‌شود. اصول اندازه و الگوریتم پیش‌فرض تابع OpenWrt است. گزینهٔ توقف هنگام استفادهٔ Swap غیرفعال است و Backend پیش از اجرا دوباره وضعیت را می‌سنجد.
+افزونهٔ حافظه daemon، Cron و نظرسنجی دوره‌ای ندارد. پردازش ucode در زمان درخواست خواندن یا اجرای عمل آغاز می‌شود. پاک‌سازی موفق با یک فاصلهٔ ۱۵ ثانیه‌ای محافظت می‌شود. دو نسخه برای جلوگیری از پاک‌سازی هم‌زمان از قفل و زمان مشترک در tmpfs استفاده می‌کنند. درخواست پاک‌سازی ابتدا \`sync\`، سپس نوشتن و بررسی flush را انجام می‌دهد و خطای واقعی را برمی‌گرداند.
 
-پاک‌سازی دستی فقط حافظهٔ قابل‌بازیابی هسته را هدف می‌گیرد. کرنل این کش را در صورت نیاز خودش آزاد می‌کند. بازسازی کش می‌تواند موقتاً I/O و تأخیر را بیشتر کند. zram در زمان Swap از CPU برای فشرده‌سازی استفاده می‌کند. ابتدا **MemAvailable**، خطاهای OOM و مصرف CPU زیر بار را بررسی کنید. [مستندات drop_caches](https://docs.kernel.org/admin-guide/sysctl/vm.html#drop-caches) · [مستندات zram](https://docs.kernel.org/admin-guide/blockdev/zram.html)
+در Full، کنترل‌ها وقتی در دسترس‌اند که \`zram-swap\` رسمی روی همان روتر نصب باشد. عملیات شروع، توقف، فشرده‌سازی مجدد و تغییر تنظیمات مستقل‌اند. توقف هنگام وجود صفحات Swap رد می‌شود. اندازه، الگوریتم موجود در هسته و اولویت، فقط با ذخیرهٔ صریح در System ثبت می‌شوند و برای راه‌اندازی بعدی‌اند. اگر تغییرات UCI معلق وجود دارد، درخواست ذخیره رد می‌شود. Lite وضعیت Swap و RAM را می‌خواند و تغییر zram از صفحهٔ آن در دسترس نیست.
 
-## نصب فایل امضاشده
+آزادسازی کش و بازسازی آن می‌تواند موقتاً فعالیت دیسک را زیاد کند. zram هنگام جابه‌جایی صفحات مصرف CPU دارد. برای اولین بررسی کمبود حافظه، MemAvailable و خطاهای OOM را بخوانید. [مستندات drop_caches](https://docs.kernel.org/admin-guide/sysctl/vm.html#drop-caches) · [مستندات zram](https://docs.kernel.org/admin-guide/blockdev/zram.html)
 
-از باندل انتشار، بستهٔ اصلی، کلید عمومی و در صورت نیاز بستهٔ فارسی را به `/tmp` روتر منتقل کنید. `SHA256SUMS` برای کنترل فایل‌های دانلودشده در دسترس است. از معماری `noarch` استفاده شده است. آزمون انتشار با **OpenWrt رسمی 25.12.6 روی x86_64** اجرا می‌شود. کنترل zram به بسته و ماژول رسمی سازگار با همان کرنل روتر وابسته است.
+## نصب APK امضاشده
 
-```sh
+از باندل انتشار، بستهٔ نسخهٔ انتخابی و کلید عمومی را به \`/tmp\` روتر منتقل کنید. برای حالت فارسی بستهٔ ترجمهٔ همان نسخه را هم بردارید. \`SHA256SUMS\` برای صحت سنجی فایل‌های باندل است.
+
+\`\`\`sh
 work="$(mktemp -d /tmp/dvram-keys.XXXXXX)"
 cp /etc/apk/keys/* "$work/"
 cp /tmp/dvram-cleaner-release.pem "$work/"
-apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-1.0.0-r1.apk
 
-# اختیاری، برای زبان فارسی LuCI
-apk --keys-dir "$work" add /tmp/luci-i18n-dvram-cleaner-fa-1.0.0-r1.apk
+# Lite، نسخهٔ پیشنهادی برای کمترین حجم
+apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-lite-1.1.0-r1.apk
 
-# بعد از نصب موفق، روش‌های RPC افزونه را ثبت کنید
+# ترجمهٔ فارسی Lite، اختیاری
+apk --keys-dir "$work" add /tmp/luci-i18n-dvram-cleaner-lite-fa-1.1.0-r1.apk
+
+# پس از نصب موفق و در زمان مناسب برای نشست‌های LuCI
 /etc/init.d/rpcd reload
-```
+\`\`\`
 
-این دستورها از کلیدهای رسمی موجود و کلید عمومی انتشار در یک پوشهٔ موقت استفاده می‌کنند. تنظیمات اعتماد دائمی APK تغییر نمی‌کنند. بازخوانی `rpcd` را وقتی انجام دهید که کار مدیریتی دیگری در LuCI در حال اجرا نباشد. بستهٔ ترجمه فقط رشته‌های افزونه را اضافه می‌کند و انتخاب زبان LuCI با کاربر است.
+برای Full، فایل‌ها به‌ترتیب \`luci-app-dvram-cleaner-1.1.0-r1.apk\` و \`luci-i18n-dvram-cleaner-fa-1.1.0-r1.apk\` هستند. Full نسخهٔ 1.0 را به‌شکل ارتقای معمول APK جایگزین می‌کند. اگر ترجمهٔ Full نسخهٔ 1.0 نصب است، دو فایل جدید Full را در **یک دستور** به APK بدهید تا وابستگی دقیق نسخهٔ ترجمه هم‌زمان ارتقا پیدا کند.
 
-برای استفاده از کنترل zram، در صورت نیاز **`zram-swap` رسمی** را جداگانه و از فید متناسب با روتر نصب کنید. نصب آن سرویس و رفتار Swap را می‌تواند تغییر دهد. برای حذف افزونه، در صورت نصب ترجمه ابتدا بستهٔ ترجمه و سپس بستهٔ اصلی را با `apk del` بردارید و RPC را بازخوانی کنید. zram و تنظیمات صریحی که برای آن ذخیره کرده‌اید مستقل‌اند.
+~~~sh
+apk --keys-dir "$work" add /tmp/luci-app-dvram-cleaner-1.1.0-r1.apk /tmp/luci-i18n-dvram-cleaner-fa-1.1.0-r1.apk
+/etc/init.d/rpcd reload
+~~~
 
-## ساخت و آزمون
+Lite نام بستهٔ جداگانه دارد. برای کمینه‌کردن فضای اشغال‌شده، بعد از تست و انتخاب Lite، بستهٔ Full و ترجمهٔ آن را در صورت نصب از System → Software حذف کنید. نصب و حذف این افزونه‌ها از وضعیت zram مستقل است.
 
-```sh
+کلیدهای رسمی و کلید عمومی انتشار در یک پوشهٔ موقت استفاده می‌شوند. تنظیمات اعتماد دائمی APK تغییر نمی‌کنند. ترجمه فقط رشته‌های افزونه را اضافه می‌کند و انتخاب زبان به تنظیمات LuCI وابسته است.
+
+## ساخت و تست
+
+\`\`\`sh
+# اختیاری، همان کوچک‌ساز محیط ساخت انتشار
+npm install --prefix /path/to/host-tools --no-audit --no-fund terser@5.51.4
+export DVRAM_TERSER=/path/to/host-tools/node_modules/terser/bin/terser
+
 sh build.sh /path/to/official-openwrt-sdk /path/to/luci-source /path/to/signing-key.pem
-python3 tests/live.py --image /path/to/openwrt-x86-64-squashfs.img \
-  --package dist/luci-app-dvram-cleaner-1.0.0-r1.apk \
-  --translation dist/luci-i18n-dvram-cleaner-fa-1.0.0-r1.apk \
-  --key dist/dvram-cleaner-release.pem \
-  --zram-packages /path/to/verified-zram-apks --output dist/VM-TEST-RESULTS.json
-```
 
-ساخت در Ubuntu-Dev با ابزار `apk` از SDK رسمی OpenWrt 25.12.6 و ابزارهای `jsmin` و `po2lmo` از سورس رسمی LuCI انجام می‌شود. برای تعیین مالکیت فایل‌ها داخل بسته از user namespace محلی استفاده می‌شود. فایل خصوصی امضا جزو انتشار نیست. آزمون VM از دیسک QCOW جدا و شبکهٔ محدود به میزبان استفاده می‌کند. تصویر اصلی و روتر واقعی طی آزمون تغییر نمی‌کنند.
+python3 tests/live.py --edition lite --image /path/to/openwrt-x86-64-squashfs.img \\
+  --package dist/luci-app-dvram-cleaner-lite-1.1.0-r1.apk \\
+  --key dist/dvram-cleaner-release.pem --output /tmp/dvram-lite-result.json
+\`\`\`
 
-## مقایسه با سه مرجع
+ساخت روی WSL از ابزار بسته‌بندی SDK رسمی OpenWrt 25.12.6، ابزارهای LuCI و در صورت تعیین متغیر میزبان از Terser استفاده می‌کند. حالت بدون Terser از jsmin رسمی LuCI استفاده می‌کند. تولید APK به user namespace محلی نیاز دارد. تست QEMU با یک دیسک QCOW جدا و شبکهٔ محدود به میزبان انجام می‌شود. اجرای تست کامل از \`--zram-packages\`، \`--pageout\`، \`--cost-probe\` و \`--browser\` نیز پشتیبانی می‌کند.
 
-- [RamFree از sbwml](https://github.com/sbwml/luci-app-ramfree) ایدهٔ رابط سبک LuCI را دارد. در Dvram Cleanup خودکار هنگام باز شدن صفحه اجرا نمی‌شود و ترتیب sync پیش از پاک‌سازی تضمین شده است.
-- [PeDitXOS Cleanup Memory](https://github.com/peditx/PeDitXOs/blob/93a91acacfc543a279dcb9049cd8bf90a4e2de53/services/service_runner.sh#L473-L477) عملیات ترتیبی را دارد. در Dvram نوع کش انتخاب می‌شود، شکست فرمان شکست گزارش می‌شود و نصب مستقل از فروشگاه است.
-- [zram-swap رسمی](https://github.com/openwrt/openwrt/blob/v25.12.6/package/system/zram-swap/files/zram.init) همچنان مسئول فعال‌سازی Swap است. Dvram وضعیت و کنترل‌های صریح LuCI را اضافه می‌کند و برای compact نتیجهٔ نوشتن در رابط هسته را بررسی می‌کند.
+## رفرنس طراحی
 
-مجوز سورس این اپ GPL-2.0-only است.
+- [RamFree](https://github.com/sbwml/luci-app-ramfree) ایدهٔ رابط کوچک را دارد. ترتیب اجرای دستورها و گزارش خطا در Dvram بازنویسی شده‌اند.
+- [PeDitXOS Cleanup Memory](https://github.com/peditx/PeDitXOs/blob/93a91acacfc543a279dcb9049cd8bf90a4e2de53/services/service_runner.sh#L473-L477) مرجع اجرای ترتیبی است.
+- [zram-swap رسمی](https://github.com/openwrt/openwrt/blob/v25.12.6/package/system/zram-swap/files/zram.init) همچنان مسئول فعال‌سازی و غیرفعال‌سازی Swap در Full است.
+- [CPU Status Mini](https://github.com/gSpotx2f/luci-app-cpu-status-mini) و [Disks Info](https://github.com/gSpotx2f/luci-app-disks-info) برای ایدهٔ جداسازی دادهٔ کوچک از UI و بسته‌های مدیریتی بزرگ‌تر بررسی شده‌اند.
+- [Hardware Dashboard](https://github.com/AliLostInTheDark/luci-app-hw-dashboard) و [Task Manager](https://github.com/rikudousennin22/luci-app-taskman) نمونهٔ پنل‌های گسترده‌تر برای مقایسهٔ دامنهٔ پایش‌اند.
+- [مستندات و سورس ucode](https://github.com/ucode-lang/ucode) مرجع دسترسی مستقیم به فایل‌های هسته و قفل فایل‌اند.
+
+مجوز سورس GPL-2.0-only است. فایل خصوصی امضا جزو انتشار نیست.

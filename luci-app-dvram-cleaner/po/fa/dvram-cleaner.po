@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Dvram Cleaner 1.0.0\n"
+"Project-Id-Version: Dvram Cleaner 1.1.0\n"
 "Language: fa\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
@@ -163,9 +163,6 @@ msgstr "ابتدا داده‌های معوق نوشته می‌شوند و سپ
 msgid "Reclaim cache"
 msgstr "آزادسازی کش"
 
-msgid "Reclaim kernel cache"
-msgstr "آزادسازی کش هسته"
-
 msgid "Run a one-time cache reclaim?"
 msgstr "کش یک‌بار آزاد شود؟"
 
@@ -208,9 +205,6 @@ msgstr "غیرفعال هنگام بوت"
 msgid "Enable at boot"
 msgstr "فعال هنگام بوت"
 
-msgid "Start"
-msgstr "راه‌اندازی"
-
 msgid "Start zram"
 msgstr "راه‌اندازی zram"
 
@@ -220,23 +214,14 @@ msgstr "Swap فشرده اکنون راه‌اندازی شود؟"
 msgid "Stop empty zram"
 msgstr "توقف zram خالی"
 
-msgid "Stop zram"
-msgstr "توقف zram"
-
 msgid "Deactivate zram if it holds no swap pages?"
 msgstr "اگر صفحه‌ای در Swap نیست، zram متوقف شود؟"
-
-msgid "Compact"
-msgstr "فشرده‌سازی مجدد"
 
 msgid "Compact zram"
 msgstr "فشرده‌سازی مجدد zram"
 
 msgid "Compact zram memory? This may briefly increase CPU load."
 msgstr "حافظهٔ zram فشرده‌سازی مجدد شود؟ ممکن است مصرف CPU موقتاً افزایش یابد."
-
-msgid "zram boot setting"
-msgstr "تنظیم بوت zram"
 
 msgid "Change whether zram starts during boot?"
 msgstr "وضعیت اجرای zram هنگام بوت تغییر کند؟"
