@@ -10,7 +10,7 @@ import secrets
 import subprocess
 import tempfile
 
-from live import Guest, ROOT, output_snapshot, parse_measure
+from live import Guest, ROOT, output_snapshot, parse_measure, wait_for_rpc_registration
 
 TARGET = 'dvram-resources'
 
@@ -52,8 +52,24 @@ def fixture(vm):
     assert report['volumes']['temporary']['type'] == 'nfs4' and 'totalKiB' not in report['volumes']['temporary'], report
     assert report['ioPressure'] == 1.25, report
     vm.run('test "$(cat /tmp/res-df-args)" = "-Pk /"')
+
+    vm.put(b'21 1 0:30 / / rw - overlay overlay rw\n'
+           b'22 21 0:31 / /overlay rw - ubifs ubi0:rootfs_data rw\n'
+           b'23 21 31:1 / /rom ro - squashfs /dev/root ro\n'
+           b'24 21 0:32 / /tmp rw - tmpfs tmpfs rw\n', '/tmp/res-mounts')
+    vm.put(b'#!/bin/sh\nprintf "%s" "$*" > /tmp/res-df-args\n'
+           b'printf "%s\\n" "ubi0:rootfs_data 100000 12000 88000 12% /overlay" '
+           b'"/dev/root 1024 1024 0 100% /rom" "tmpfs 65536 1024 64512 2% /tmp"\n', '/tmp/res-df')
+    vm.run('chmod 0755 /tmp/res-df')
+    data, _ = vm.run('ucode -S /tmp/res-fixture call status')
+    report = json.JSONDecoder().raw_decode(data[data.index('\n{')+1:])[0]
+    assert report['volumes']['writable']['type'] == 'ubifs', report
+    assert report['volumes']['writable']['availableKiB'] == 88000, report
+    assert report['volumes']['firmware']['readonly'] and report['volumes']['firmware']['availableKiB'] == 0, report
+    assert report['volumes']['temporary']['type'] == 'tmpfs' and report['io'] is None, report
+    vm.run('test "$(cat /tmp/res-df-args)" = "-Pk /overlay /tmp /rom"')
     return {'direct_root_fallback': True, 'missing_rom_omitted': True, 'remote_filesystem_not_polled': True,
-            'psi_when_present': True, 'quick_skips_df': True}
+            'psi_when_present': True, 'quick_skips_df': True, 'nand_ubifs_overlay_supported': True}
 
 
 def main():
@@ -78,8 +94,9 @@ def main():
             if args.translation:
                 vm.put(args.translation.read_bytes(), '/tmp/resources-fa.apk')
                 packages += ' /tmp/resources-fa.apk'
-            vm.run(f'apk --no-network --keys-dir /tmp/resource-keys add {packages} && /etc/init.d/rpcd reload && sleep 1')
-            vm.run('ubus list dvram-resources | grep -qx dvram-resources')
+            vm.run(f'apk --no-network --keys-dir /tmp/resource-keys add {packages}')
+            wait_for_rpc_registration(vm, TARGET)
+            evidence['package_hook_registered_rpc'] = True
             assert before == output_snapshot(vm)
             sample = vm.rpc('status', target=TARGET)
             assert sample['ok'] and sample['memoryAvailableKiB'] > 0, sample
@@ -105,8 +122,10 @@ def main():
                 evidence['worker_cost_25_calls'] = {key: parse_measure(sample, key) for key in ('CPU_US', 'WALL_US', 'PEAK_KIB')}
             vm.run('apk --no-network del luci-app-dvram-resources' + (' luci-i18n-dvram-resources-fa' if args.translation else ''))
             vm.run('test ! -e /usr/libexec/rpcd/dvram-resources')
+            wait_for_rpc_registration(vm, TARGET, installed=False)
             assert before == output_snapshot(vm)
             evidence['uninstall_verified'] = True
+            evidence['uninstall_rpc_removed'] = True
         finally:
             vm.close()
     report = json.dumps(evidence, indent=2)

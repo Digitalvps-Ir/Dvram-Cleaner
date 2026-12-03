@@ -36,10 +36,13 @@ test "$(cat "$work/cache-at-sync")" = untouched
 
 touch "$work/success"
 for pair in files:1 slab:2 all:3; do
-	rm -f "$work/last"
+	rm -f "$work/last" "$work/cache-at-sync"
 	printf 'pending' > "$work/cache"
 	reclaim "${pair%:*}" | grep -q '"reclaimed"'
-	test "$(cat "$work/cache-at-sync")" = pending
+	case "$pair" in
+		slab:2) test ! -e "$work/cache-at-sync" ;;
+		*) test "$(cat "$work/cache-at-sync")" = pending ;;
+	esac
 	test "$(cat "$work/cache")" = "${pair##*:}"
 done
 
@@ -79,11 +82,30 @@ reclaim all | grep -q '"busy"'
 wait "$locker"
 
 if [ "${1:-dvram-cleaner}" = dvram-cleaner ]; then
+	mkdir -p "$work/sys/block/zram0"
 	sed -e "s|/proc/swaps|$work/swaps|g" -e "s|/etc/init.d/zram|$work/zram|g" \
+	    -e "s|/sys/block/|$work/sys/block/|g" \
 	    "$work/backend" > "$work/zram-backend"
-	printf '#!/bin/sh\nexit 0\n' > "$work/zram"
+	printf '#!/bin/sh\ntouch "%s"\n' "$work/init-called" > "$work/zram"
 	chmod 0755 "$work/zram"
 	printf '/dev/zram0\tpartition\t4096\t?\t100\n' > "$work/swaps"
 	printf '%s\n' '{"action":"stop"}' | ucode -S "$work/zram-backend" call zram_action | grep -q '"proc_unavailable"'
+	printf '/dev/zram0\tpartition\t4096\t0\t100\n/overlay/other-zram.swap\tfile\t4096\t0\t5\n' > "$work/swaps"
+	printf '%s\n' '{"action":"stop"}' | ucode -S "$work/zram-backend" call zram_action | grep -q '"zram_stop_unsafe"'
+	test ! -e "$work/init-called"
+	printf 'Filename Type Size Used Priority\n' > "$work/swaps"
+	printf '8388608\n' > "$work/sys/block/zram0/disksize"
+	printf '%s\n' '{"action":"start"}' | ucode -S "$work/zram-backend" call zram_action | grep -q '"zram_device_in_use"'
+	test "$(cat "$work/sys/block/zram0/disksize")" = 8388608
+	printf '?\n' > "$work/sys/block/zram0/disksize"
+	printf '%s\n' '{"action":"start"}' | ucode -S "$work/zram-backend" call zram_action | grep -q '"zram_state_unavailable"'
+	test ! -e "$work/init-called"
+	printf '8388608\n' > "$work/sys/block/zram0/disksize"
+	printf '0 ?\n' > "$work/sys/block/zram0/mm_stat"
+	stats=$(ucode -S "$work/zram-backend" call status)
+	printf '%s\n' "$stats" | grep -Eq '"original"[[:space:]]*:[[:space:]]*0'
+	printf '%s\n' "$stats" | grep -Eq '"compressed"[[:space:]]*:[[:space:]]*null'
+	printf '%s\n' "$stats" | grep -Eq '"limit"[[:space:]]*:[[:space:]]*null'
+	printf '%s\n' "$stats" | grep -Eq '"freedPages"[[:space:]]*:[[:space:]]*null'
 fi
 printf '%s\n' DV_FAULT_OK

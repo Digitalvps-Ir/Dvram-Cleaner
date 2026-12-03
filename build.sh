@@ -22,7 +22,6 @@ version=$(awk -F ':=' '
 	END { if (v == "" || r == "") exit 1; print v "-r" r }
 ' "$app/Makefile")
 name='luci-app-dvram-cleaner'
-translations='luci-i18n-dvram-cleaner-fa'
 
 if [ ! -x "$apk" ] || [ ! -f "$luci_src/jsmin.c" ] || [ ! -r "$key" ]; then
 	printf 'The SDK tools, LuCI source and release signing key are required.\n' >&2
@@ -32,14 +31,14 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-mkdir -p "$dist" "$work/app/www" "$work/fa/usr/lib/lua/luci/i18n"
+mkdir -p "$dist" "$work/app/www"
 mkdir "$work/keys"
 openssl pkey -in "$key" -pubout -out "$work/keys/dvram-cleaner-release.pem"
 cp -R "$app/root/." "$work/app/"
 cp -R "$app/htdocs/." "$work/app/www/"
 
 cp -R "$luci_src" "$work/luci-tools"
-make -s -C "$work/luci-tools" jsmin po2lmo
+make -s -C "$work/luci-tools" jsmin
 minify_js() {
 	if [ -n "${DVRAM_TERSER:-}" ]; then
 		node "$DVRAM_TERSER" "$1" --parse bare_returns=true \
@@ -47,6 +46,14 @@ minify_js() {
 			--mangle-props 'regex=/^dashboard[A-Z]/' --output "$2"
 	else
 		"$work/luci-tools/jsmin" < "$1" > "$2"
+	fi
+}
+
+minify_css() {
+	if [ -n "${DVRAM_ESBUILD:-}" ]; then
+		"$DVRAM_ESBUILD" --minify-whitespace --legal-comments=inline --loader=css < "$1" > "$2"
+	else
+		cp "$1" "$2"
 	fi
 }
 
@@ -74,18 +81,27 @@ strip_backend() (
 view="$work/app/www/luci-static/resources/view/dvram-cleaner.js"
 minify_js "$view" "$work/minified.js"
 mv "$work/minified.js" "$view"
+layout="$app/htdocs/luci-static/resources/dvram-cleaner/layout.css"
+minify_css "$layout" "$work/app/www/luci-static/resources/dvram-cleaner/layout.css"
+awk '$0 == "/* Full view only */" { exit } { print }' "$layout" > "$work/shared.css"
 backend="$work/app/usr/libexec/rpcd/dvram-cleaner"
 strip_backend "$backend" "$work/native.uc"
 mv "$work/native.uc" "$backend"
-"$work/luci-tools/po2lmo" "$app/po/fa/dvram-cleaner.po" "$work/fa/usr/lib/lua/luci/i18n/dvram-cleaner.fa.lmo"
 for descriptor in "$work/app"/usr/share/*/*/*.json; do
 	tr -d '\n\t' < "$descriptor" > "$work/descriptor.json"
 	mv "$work/descriptor.json" "$descriptor"
 done
 
+cat > "$work/refresh-rpcd" <<'SH'
+#!/bin/sh
+if [ -z "${IPKG_INSTROOT:-}" ] && [ -x /etc/init.d/rpcd ] &&
+	ubus -S list session 2>/dev/null | grep -qx session; then
+	/etc/init.d/rpcd reload
+fi
+SH
+
 pack() (
 	stage="$1" package="$2" description="$3" deps="$4"
-	license=${5:-GPL-2.0-only}
 	find "$stage" -type d -exec chmod 0755 {} +
 	find "$stage" -type f -exec chmod 0644 {} +
 	if [ -d "$stage/usr/libexec/rpcd" ]; then
@@ -93,8 +109,11 @@ pack() (
 	fi
 	unshare -r "$apk" mkpkg --compression deflate:9 --sign-key "$key" \
 		-F "$stage" -o "$work/$package-$version.apk" \
+		--script "post-install:$work/refresh-rpcd" \
+		--script "post-upgrade:$work/refresh-rpcd" \
+		--script "post-deinstall:$work/refresh-rpcd" \
 		-I "name:$package" -I "version:$version" -I 'arch:noarch' \
-		-I "license:$license" -I "origin:$name" \
+		-I 'license:GPL-2.0-only' -I "origin:$name" \
 		-I "description:$description" -I "depends:$deps"
 	if [ -n "${DVRAM_ZOPFLI:-}" ]; then
 		python3 "$root/tools/recompress-apk.py" "$DVRAM_ZOPFLI" "$work/$package-$version.apk"
@@ -102,12 +121,9 @@ pack() (
 	"$apk" --keys-dir "$work/keys" verify "$work/$package-$version.apk"
 )
 
-pack "$work/app" "$name" "Dvram Cleaner for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs ucode-mod-uci uci" \
-	"GPL-2.0-only AND OFL-1.1"
-pack "$work/fa" "$translations" "Persian translation for Dvram Cleaner" "$name=$version"
+pack "$work/app" "$name" "Dvram Cleaner for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs ucode-mod-uci uci"
 lite="$work/lite"
 lite_name="$name-lite"
-lite_i18n='luci-i18n-dvram-cleaner-lite-fa'
 mkdir -p "$lite/usr/libexec/rpcd" "$lite/usr/share/luci/menu.d" \
 	"$lite/usr/share/rpcd/acl.d" "$lite/www/luci-static/resources/view"
 awk '
@@ -117,25 +133,36 @@ awk '
 ' "$app/root/usr/libexec/rpcd/dvram-cleaner" > "$work/lite-source.uc"
 strip_backend "$work/lite-source.uc" "$lite/usr/libexec/rpcd/dvram-cleaner-lite"
 cat > "$lite/usr/share/luci/menu.d/$lite_name.json" <<'JSON'
-{"admin/status/dvram-cleaner-lite":{"title":"Dvram Cleaner Lite","order":36,"action":{"type":"view","path":"dvram-cleaner-lite"},"depends":{"acl":["luci-app-dvram-cleaner-lite"]}}}
+{"admin/services/dvram-cleaner-lite":{"title":"Dvram Cleaner Lite","order":16,"action":{"type":"view","path":"dvram-cleaner-lite"},"depends":{"acl":["luci-app-dvram-cleaner-lite"]}},"admin/status/dvram-cleaner-lite":{"action":{"type":"alias","path":"admin/services/dvram-cleaner-lite"},"depends":{"acl":["luci-app-dvram-cleaner-lite"]}}}
 JSON
 cat > "$lite/usr/share/rpcd/acl.d/$lite_name.json" <<'JSON'
 {"luci-app-dvram-cleaner-lite":{"description":"Read memory and reclaim kernel cache","read":{"ubus":{"dvram-cleaner-lite":["status"]}},"write":{"ubus":{"dvram-cleaner-lite":["reclaim"]}}}}
 JSON
-minify_js "$root/profiles/lite.js" "$lite/www/luci-static/resources/view/dvram-cleaner-lite.js"
+minify_css "$root/profiles/lite.css" "$work/lite.css"
+python3 - "$root/profiles/lite.js" "$work/lite.css" "$work/lite.js" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+view, stylesheet, output = map(Path, sys.argv[1:])
+source = view.read_text()
+placeholder = "'__DVRAM_LITE_CSS__'"
+if source.count(placeholder) != 1:
+    sys.exit('Expected one Lite stylesheet placeholder')
+output.write_text(source.replace(placeholder, json.dumps(stylesheet.read_text())))
+PY
+minify_js "$work/lite.js" "$lite/www/luci-static/resources/view/dvram-cleaner-lite.js"
 pack "$lite" "$lite_name" "Dvram Cleaner Lite for OpenWrt LuCI" "luci-base rpcd ucode ucode-mod-fs"
 
-mkdir -p "$work/lite-fa/usr/lib/lua/luci/i18n"
-"$work/luci-tools/po2lmo" "$root/profiles/lite.fa.po" "$work/lite-fa/usr/lib/lua/luci/i18n/dvram-cleaner-lite.fa.lmo"
-pack "$work/lite-fa" "$lite_i18n" "Persian translation for Dvram Cleaner Lite" "$lite_name=$version"
-
 resource_name='luci-app-dvram-resources'
-resource_i18n='luci-i18n-dvram-resources-fa'
 resource_source="$root/profiles/resources"
 resource="$work/resources"
-mkdir -p "$resource/www" "$work/resources-fa/usr/lib/lua/luci/i18n"
+mkdir -p "$resource/www"
 cp -R "$resource_source/root/." "$resource/"
 cp -R "$resource_source/htdocs/." "$resource/www/"
+cat "$work/shared.css" "$resource_source/layout.css" > "$work/resources.css"
+mkdir -p "$resource/www/luci-static/resources/dvram-resources"
+minify_css "$work/resources.css" "$resource/www/luci-static/resources/dvram-resources/layout.css"
 resource_view="$resource/www/luci-static/resources/view/dvram-resources.js"
 minify_js "$resource_view" "$work/minified.js"
 mv "$work/minified.js" "$resource_view"
@@ -143,15 +170,12 @@ resource_backend="$resource/usr/libexec/rpcd/dvram-resources"
 strip_backend "$resource_backend" "$work/native.uc"
 mv "$work/native.uc" "$resource_backend"
 pack "$resource" "$resource_name" "Read-only Dvram resource snapshot for LuCI" "luci-base rpcd ucode ucode-mod-fs"
-"$work/luci-tools/po2lmo" "$root/profiles/resources.fa.po" "$work/resources-fa/usr/lib/lua/luci/i18n/dvram-resources.fa.lmo"
-pack "$work/resources-fa" "$resource_i18n" "Persian translation for Dvram Resources" "$resource_name=$version"
 
 cp "$work/keys/dvram-cleaner-release.pem" "$work/"
 (
 	cd "$work"
-	sha256sum "$name-$version.apk" "$translations-$version.apk" \
-		"$lite_name-$version.apk" "$lite_i18n-$version.apk" \
-		"$resource_name-$version.apk" "$resource_i18n-$version.apk" dvram-cleaner-release.pem > SHA256SUMS
+	sha256sum "$name-$version.apk" "$lite_name-$version.apk" \
+		"$resource_name-$version.apk" dvram-cleaner-release.pem > SHA256SUMS
 	sha256sum --quiet -c SHA256SUMS
 )
 mv "$work/"*.apk "$work/dvram-cleaner-release.pem" "$dist/"

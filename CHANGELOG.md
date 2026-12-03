@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.4.10
+
+### Changed
+
+- Full, Lite, and Resources appear under Services. Bookmarks under Status still open and are hidden from the menu.
+- Standalone APKs refresh RPC registrations during installation, upgrade and removal on a running OpenWrt system.
+- The English interface uses the active LuCI theme's typography without bundled fonts. Swap stays on one line on narrow screens.
+- Slab-only reclaim skips global write synchronization. Files and All synchronize first. All cache actions remain manual.
+
+### Fixed
+
+- Starting zram leaves an already initialized device untouched, and refuses unreadable device state. Missing zram counters are displayed separately from measured zeroes.
+- Stopping zram refuses to call the stock service when it could also select an unrelated swap file.
+- Opening zram details issues one request. Switching tabs and idling issue none.
+- Resource values and labels stay inside their table cells on small screens. Both read buttons use the native LuCI control styling.
+
 ## v1.4.2
 
 ### Added

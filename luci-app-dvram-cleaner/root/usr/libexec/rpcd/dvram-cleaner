@@ -55,8 +55,7 @@ function counters(text, separator, names) {
 }
 
 // FULL
-function swaps() {
-	const text = read('/proc/swaps');
+function swaps(text) {
 	if (text == null)
 		return null;
 
@@ -92,6 +91,14 @@ function devices() {
 	return fs.glob('/sys/block/zram[0-9]*');
 }
 
+function unsigned(value) {
+	return match(value, /^[0-9]+$/) ? int(value) : null;
+}
+
+function capacity_of(device) {
+	return unsigned(trim(read(device + '/disksize') ?? ''));
+}
+
 function zram() {
 	const result = { installed: !!fs.access(init, 'x'), devices: [] };
 	if (result.installed) {
@@ -103,9 +110,9 @@ function zram() {
 	}
 
 	const disks = devices();
-	const active = length(disks) ? swaps() : {};
+	const active = length(disks) ? swaps(read('/proc/swaps')) : {};
 	for (let dev in disks) {
-		const capacity = read(dev + '/disksize');
+		const capacity = capacity_of(dev);
 		if (capacity == null)
 			continue;
 
@@ -117,9 +124,9 @@ function zram() {
 
 		push(result.devices, {
 			name, active: active == null ? null : !!swap, swapUsedKiB: swap?.used ?? 0, priority: swap?.priority ?? 0,
-			capacity: int(capacity), original: int(stats[0]), compressed: int(stats[1]),
-			allocated: int(stats[2]), limit: int(stats[3]), peak: int(stats[4]),
-			samePages: int(stats[5]), compactedPages: int(stats[6]), freedPages: int(io[3]),
+			capacity, original: unsigned(stats[0]), compressed: unsigned(stats[1]),
+			allocated: unsigned(stats[2]), limit: unsigned(stats[3]), peak: unsigned(stats[4]),
+			samePages: unsigned(stats[5]), compactedPages: unsigned(stats[6]), freedPages: unsigned(io[3]),
 			algorithm: match(algorithms, /\[([^\]]+)\]/)?.[1] ?? '', algorithms
 		});
 	}
@@ -167,7 +174,8 @@ function reclaim(args) {
 	if (last != null && elapsed >= 0 && elapsed < 15)
 		return { ok: false, code: 'cooldown', seconds: 15 - elapsed };
 
-	if (run('/bin/sync'))
+	// Only the modes that also drop file pages need to write back first.
+	if (args.mode != 'slab' && run('/bin/sync'))
 		return reply('sync_failed');
 	const start = match(read('/proc/uptime'), /^\d+/)?.[0];
 	if (start == null || !write(stamp, start + '\n'))
@@ -185,19 +193,31 @@ function zram_action(args) {
 		return reply('zram_missing');
 
 	const action = args.action;
-	const active = swaps();
+	const swap_table = read('/proc/swaps');
+	const active = swaps(swap_table);
 	if (!active)
 		return reply('proc_unavailable');
 	const names = keys(active);
 
 	switch (action) {
-	case 'start':
+	case 'start': {
 		if (length(names))
 			return reply('already_active', true);
+		// The stock init script may reset zram0 before setting it up as swap.
+		const capacity = capacity_of('/sys/block/zram0');
+		if (capacity == null)
+			return reply('zram_state_unavailable');
+		if (capacity > 0)
+			return reply('zram_device_in_use');
 		break;
+	}
 	case 'stop':
 		if (!length(names))
 			return reply('already_stopped', true);
+		// The stock stop script matches any row containing "zram".
+		for (let line in split(swap_table, '\n'))
+			if (index(line, 'zram') >= 0 && !match(line, /^\/dev\/zram[0-9]+[ \t]/))
+				return reply('zram_stop_unsafe');
 		for (let name in names)
 			if (active[name].used)
 				return reply('swap_in_use');
@@ -219,7 +239,7 @@ function zram_action(args) {
 	if (run(init, action))
 		return reply('zram_action_failed');
 
-	const after = swaps();
+	const after = swaps(read('/proc/swaps'));
 	if (!after)
 		return reply('proc_unavailable');
 	if ((action == 'start' && !length(keys(after))) ||

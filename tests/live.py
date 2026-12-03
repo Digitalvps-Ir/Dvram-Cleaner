@@ -177,6 +177,15 @@ def output_snapshot(vm: Guest) -> str:
     return out.split("\nSTATE_BEGIN\n", 1)[1].split("\nSTATE_END", 1)[0]
 
 
+def wait_for_rpc_registration(vm: Guest, name: str, installed: bool = True) -> None:
+    check = f"ubus list {shlex.quote(name)} | grep -Fxq {shlex.quote(name)}"
+    if not installed:
+        check = "! " + check
+    plugin = shlex.quote(f"/usr/libexec/rpcd/{name}")
+    vm.run(f"(i=0; until {check}; do i=$((i+1)); [ \"$i\" -lt 12 ] || "
+           f"{{ test ! -x {plugin} || {plugin} list; exit 1; }}; sleep 1; done)")
+
+
 def access_checks(vm: Guest, read_methods: list[str]) -> dict:
     def call(token, obj, method, args):
         p = {"jsonrpc": "2.0", "id": 1, "method": "call", "params": [token, obj, method, args]}
@@ -285,11 +294,22 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
             assert_code(vm.rpc("zram_action", {"action": "start"}), True, "zram_start")
     assert_code(vm.rpc("zram_action", {"action": "stop"}), True, "zram_stop")
     assert not any(d["active"] for d in vm.rpc("status")["zram"]["devices"])
+
+    marker = b"Dvram zram data preservation test".ljust(4096, b"\x00")
+    vm.put(marker, "/tmp/dvram-zram-marker")
+    vm.run("printf 8388608 > /sys/block/zram0/disksize && "
+           "dd if=/tmp/dvram-zram-marker of=/dev/zram0 bs=4096 count=1 2>/dev/null")
+    assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_device_in_use")
+    digest = hashlib.sha256(marker).hexdigest()
+    vm.run("test \"$(cat /sys/block/zram0/disksize)\" = 8388608 && "
+           "test \"$(dd if=/dev/zram0 bs=4096 count=1 2>/dev/null | sha256sum | cut -d' ' -f1)\" = " + digest)
+    vm.run("printf 1 > /sys/block/zram0/reset")
+
     assert_code(vm.rpc("zram_settings", {"size": "", "algorithm": "", "priority": ""}),
                 True, "settings_saved")
     z = vm.rpc("status")["zram"]
     assert z["size"] == z["algorithm"] == z["priority"] == "", z
-    return {"start_stop": True, "compaction": True, "boot_toggle": True,
+    return {"start_stop": True, "compaction": True, "boot_toggle": True, "configured_device_data_preserved": True,
             "settings_roundtrip": True, "other_uci_keys_preserved": True,
             "pending_uci_preserved": True, "uci_override_preserved": True, "no_op_does_not_replace_config": True,
             "active_device": active,
@@ -303,6 +323,7 @@ def main() -> None:
     parser.add_argument("--package", type=Path, help="If absent, stage source files for a smoke test")
     parser.add_argument("--translation", type=Path)
     parser.add_argument("--upgrade-from", type=Path, help="Earlier package with the same name")
+    parser.add_argument("--upgrade-key", type=Path, help="Public key for an earlier signed package")
     parser.add_argument("--upgrade-translation", type=Path, help="Optional earlier translation to upgrade together")
     parser.add_argument("--key", type=Path, help="Local package signing public key")
     parser.add_argument("--zram-packages", type=Path)
@@ -349,6 +370,8 @@ def main() -> None:
                     vm.run("mkdir -p /tmp/dvram-keys && cp /etc/apk/keys/* /tmp/dvram-keys/")
                     vm.put(args.key.read_bytes(), "/tmp/dvram-keys/dvram-cleaner-release.pem")
                     trust = "--keys-dir /tmp/dvram-keys"
+                    if args.upgrade_key:
+                        vm.put(args.upgrade_key.read_bytes(), "/tmp/dvram-keys/dvram-cleaner-previous.pem")
                 if args.upgrade_from:
                     vm.put(args.upgrade_from.read_bytes(), "/tmp/dvram-older.apk")
                     old_packages = "/tmp/dvram-older.apk"
@@ -361,7 +384,13 @@ def main() -> None:
                 if args.translation:
                     vm.put(args.translation.read_bytes(), "/tmp/dvram-fa.apk")
                     packages += " /tmp/dvram-fa.apk"
+                session, _ = vm.run('ubus call session create \'{"timeout":120}\'')
+                token = re.search(r'"ubus_rpc_session"\s*:\s*"([0-9a-f]{32})"', session)[1]
                 vm.run(f"apk --no-network {trust} add {packages}", timeout=50)
+                wait_for_rpc_registration(vm, UBUS)
+                vm.run("ubus call session list " + shlex.quote(json.dumps({"ubus_rpc_session": token})))
+                evidence["package_hook_registered_rpc"] = True
+                evidence["existing_rpc_session_survived_install"] = True
                 if args.upgrade_from:
                     vm.run(f"test ! -e /usr/share/dvram-test-r0 && test -x /usr/libexec/rpcd/{UBUS}")
                     vm.run(f"apk --no-network list --installed {app_name} | grep -Fq {shlex.quote(args.package.stem)}")
@@ -372,8 +401,8 @@ def main() -> None:
                 evidence["verified_package_signature"] = bool(args.key)
             else:
                 stage_source(vm)
-            vm.run(f"/usr/libexec/rpcd/{UBUS} list && /etc/init.d/rpcd reload && sleep 1 && ubus list {UBUS} | grep -qx {UBUS}",
-                   timeout=30)
+                vm.run("/etc/init.d/rpcd reload")
+                wait_for_rpc_registration(vm, UBUS)
             assert pre == output_snapshot(vm), "Install changed UCI configuration, host name or swap."
             evidence["unchanged_on_install"] = ["hostname", "/etc/config manifest", "/proc/swaps",
                                                 "IPv4 routes", "boot service links"]
@@ -433,6 +462,12 @@ def main() -> None:
             cooldown = vm.rpc("reclaim", {"mode": "files"})
             assert_code(cooldown, False, "cooldown")
             assert 0 < cooldown["seconds"] <= 15
+            vm.run("rm /var/run/dvram-cleaner.last")
+            assert_code(vm.rpc("reclaim", {"mode": "slab"}), True, "reclaimed")
+            assert pre == output_snapshot(vm), "Cache reclaim altered the lab configuration, routes, swap or boot links"
+            with vm.http(f"/luci-static/resources/view/{UBUS}.js") as response:
+                assert response.read() == script
+            evidence["management_http_after_reclaim"] = True
             start = time.monotonic()
             vm.run(f"i=0; while [ \"$i\" -lt 25 ]; do ubus call {UBUS} status >/dev/null || break; i=$((i+1)); done; test \"$i\" -eq 25",
                    timeout=38)
@@ -454,11 +489,13 @@ def main() -> None:
                 vm.put((ROOT / "tests/cache-faults.sh").read_bytes(), "/tmp/cache-faults.sh")
                 faults, _ = vm.run(f"sh /tmp/cache-faults.sh {UBUS}", timeout=30)
                 assert "DV_FAULT_OK" in faults
-                evidence["synthetic_cache_checks"] = ["sync failure", "sync before write", "kernel write failure",
+                evidence["synthetic_cache_checks"] = ["sync failure", "file-cache sync before write", "slab skips sync", "kernel write failure",
                                                      "all three modes", "cooldown", "malformed timer", "unwritable timer",
                                                      "missing uptime", "concurrent lock", "no lock inherited on exec"]
                 if not lite:
-                    evidence["synthetic_cache_checks"].append("malformed zram swap snapshot")
+                    evidence["synthetic_cache_checks"].extend(["malformed zram swap snapshot", "configured or unreadable zram0 is not reset",
+                                                               "stock stop cannot select an unrelated swap file",
+                                                               "unavailable zram counters stay unknown"])
             vm.run(f"test -z \"$(pidof {UBUS} 2>/dev/null)\"")
             evidence["no_resident_process_after_requests"] = True
             evidence["zram"] = zram_checks(vm, args.zram_packages, args.pageout) if args.zram_packages else "not exercised"
@@ -471,7 +508,9 @@ def main() -> None:
                     command += " " + translation_name
                 vm.run(command, timeout=30)
                 vm.run(f"test ! -f /usr/libexec/rpcd/{UBUS} && test ! -f /www/luci-static/resources/view/{UBUS}.js")
+                wait_for_rpc_registration(vm, UBUS, installed=False)
                 evidence["uninstall_files_removed"] = True
+                evidence["uninstall_rpc_removed"] = True
         finally:
             vm.close()
     report = json.dumps(evidence, indent=2, ensure_ascii=False)

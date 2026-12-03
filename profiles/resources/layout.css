@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+.dvram-shell .dvram-data-table :is(th,td) { text-align: start; }
+.dvram-shell .dvram-data-table td:not(:first-child) { unicode-bidi: plaintext; }
+.dvram-shell .dvram-data-table .table-titles th { background: var(--v-surface-2, #8881); }
+
+@media (max-width: 560px) {
+	.dvram-shell .dvram-data-table:not(.dvram-wide-table) th:first-child { inline-size: 64%; }
+	.dvram-shell .dvram-wide-table, .dvram-shell .dvram-wide-table tbody { display: block; }
+	.dvram-shell .dvram-wide-table .table-titles { display: none; }
+	.dvram-shell .dvram-wide-table tr:not(.table-titles) {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		margin-block: var(--dv-small-gap);
+		border: 1px solid var(--dv-line);
+		border-radius: var(--v-r, 6px);
+	}
+	.dvram-shell .dvram-wide-table td {
+		display: block;
+		block-size: auto;
+		min-inline-size: 0;
+		border: 0;
+		background: none;
+	}
+	.dvram-shell .dvram-wide-table td::before {
+		display: block;
+		content: attr(data-title);
+		color: var(--dv-muted);
+		font-weight: 600;
+		font-family: var(--v-font, system-ui);
+	}
+}

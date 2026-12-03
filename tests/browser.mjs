@@ -112,7 +112,9 @@ try {
 	await call('Page.enable');
 	if (managed)
 		await call('Network.enable', { maxPostDataSize: 16384 });
-	const url = origin + '/cgi-bin/luci/admin/status/' + route;
+	const canonicalPath = '/cgi-bin/luci/admin/services/' + route;
+	const legacyPath = '/cgi-bin/luci/admin/status/' + route;
+	const url = origin + canonicalPath;
 	await call('Page.navigate', { url });
 	const resources = route === 'dvram-resources';
 	const app = resources ? "document.querySelector('#dvram-resources')" : "document.querySelector('#dvram-cleaner')";
@@ -160,7 +162,11 @@ try {
 		await waitFor(app + "?.innerText.includes('Available RAM')", 'Memory status did not render');
 		viewReady = true;
 		const click = "(label, scope = document) => Array.from(scope.querySelectorAll('button')).find(b => b.textContent.trim() === label)?.click()";
-		const ready = app + "?.innerText.includes('Available RAM') && !Array.from(" + app + ".querySelectorAll('button')).find(b => b.textContent.trim() === 'Refresh')?.disabled";
+		const hasTabs = await evaluate(`!!${app}.querySelector('[role=tablist]')`);
+		const visible = hasTabs ? app + ".querySelector('[role=tabpanel]:not([hidden])')"
+			: app + "?.innerText.includes('Available RAM')";
+		const ready = visible + " && !Array.from(" + app + ".querySelectorAll('button')).find(b => b.textContent.trim() === 'Refresh')?.disabled";
+		const selectTab = key => evaluate(`document.getElementById('dvram-tab-${key}').click()`);
 		const clickApp = label => evaluate(`(${click})(${JSON.stringify(label)}, ${app})`);
 		const hide = 'Object.defineProperty(document, "hidden", { configurable: true, value: true })';
 		const show = 'delete document.hidden';
@@ -189,6 +195,20 @@ try {
 			assertRequests('visibility_return');
 
 			if (route === 'dvram-cleaner') {
+				if (hasTabs) {
+					if (await evaluate(cacheButton))
+						throw new Error('Cache actions appeared on the overview tab');
+					await evaluate(`(() => {
+						const tab = document.getElementById('dvram-tab-overview');
+						tab.focus();
+						tab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+					})()`);
+					await waitFor("document.activeElement?.id === 'dvram-tab-memory' && " +
+						"document.getElementById('dvram-tab-memory').getAttribute('aria-selected') === 'true'", 'Tab keyboard selection failed');
+					await selectTab('zram');
+					await waitFor(app + "?.innerText.includes('Load zram details')", 'zram pane did not render');
+					assertRequests('local_tab_navigation');
+				}
 				if (hasAdvanced) {
 					if (await evaluate(advanced + '.open || ' + cacheButton))
 						throw new Error('Advanced controls appeared on the default view');
@@ -199,7 +219,15 @@ try {
 				await clickApp('Load zram details');
 				await waitFor(app + "?.innerText.includes('Install the official zram-swap package')", 'zram details did not load');
 				assertRequests('open_zram_details', 'status');
-				if (hasAdvanced) {
+				if (hasTabs) {
+					await selectTab('overview');
+					await selectTab('zram');
+					await waitFor(app + "?.innerText.includes('Load zram details')", 'Returning to zram should require a new explicit detail read');
+					assertRequests('return_to_zram_tab');
+					await selectTab('cache');
+					await waitFor(cacheButton, 'Cache tab did not render its actions');
+				}
+				else if (hasAdvanced) {
 					await toggleAdvanced();
 					await waitFor('!(' + cacheButton + ')', 'Closing Advanced did not dismiss the controls');
 					assertRequests('advanced_close');
@@ -209,9 +237,14 @@ try {
 				else {
 					await clickApp('Hide zram details');
 				}
-				await waitFor(app + "?.innerText.includes('Load zram details')", 'zram details did not close');
+				if (!hasTabs)
+					await waitFor(app + "?.innerText.includes('Load zram details')", 'zram details did not close');
 				assertRequests('close_zram_details');
 			}
+		}
+		else if (hasTabs) {
+			await selectTab('cache');
+			await waitFor(cacheButton, 'Cache tab did not render its actions');
 		}
 		else if (hasAdvanced) {
 			await toggleAdvanced();
@@ -255,10 +288,19 @@ try {
 		outcome = { luCI_view_rendered: true, refresh: true, confirmation_cancel: true, confirmation_reclaim: true,
 			...(managed ? { lifecycle } : {}) };
 	}
+	const menuPaths = await waitFor(`(() => {
+		const paths = [...document.querySelectorAll('a[href]')].map(a => a.pathname);
+		return paths.includes(${JSON.stringify(canonicalPath)}) && paths;
+	})()`, 'Installed module was missing from Services');
+	if (menuPaths.includes(legacyPath))
+		throw new Error('Legacy URL was also shown in the navigation');
 	if (screenshot) {
 		const image = await call('Page.captureScreenshot', { format: 'png' });
 		await writeFile(screenshot, Buffer.from(image.data, 'base64'));
 	}
+	await call('Page.navigate', { url: origin + legacyPath });
+	await waitFor(`location.pathname === ${JSON.stringify(legacyPath)} && ${app}`, 'Old bookmark did not resolve');
+	outcome.menu = { canonical: canonicalPath, legacy_hidden: true, legacy_bookmark_works: true };
 	// Stock LuCI may request uci/get before the isolated guest's login completes.
 	const errors = exceptions.filter(e => e.viewReady || !e.url?.includes('/luci.js') ||
 		!e.reason?.includes('RPC call to uci/get failed with error -32002: Access denied'));

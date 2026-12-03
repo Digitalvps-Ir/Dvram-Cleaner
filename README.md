@@ -2,19 +2,23 @@
 
 Dvram Cleaner is an on-demand memory utility for LuCI on OpenWrt 25.12. The dashboard reads memory on request. Cache reclaim and zram changes require confirmation. Dvram starts no periodic polling task or resident worker.
 
-[Signed APKs for v1.4.2](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.4.2) · [راهنمای فارسی](README.fa.md) · [Screenshot gallery](docs/SCREENSHOTS.fa.md)
+File-cache reclaim synchronizes pending writes first. Slab-only reclaim skips that synchronization. Dvram checks that the default zram device is empty before asking OpenWrt to start swap.
+
+Dvram's interface is English. When Vantage is active, Dvram uses the theme's typography for text, controls, and measurements. The app includes no font files.
 
 | Package | LuCI menu | Features |
 | --- | --- | --- |
-| `luci-app-dvram-cleaner` | Status → Dvram Cleaner | Compact RAM and swap overview, three manual cache-reclaim modes, and zram controls for devices with `zram-swap` |
-| `luci-app-dvram-cleaner-lite` | Status → Dvram Cleaner Lite | RAM and swap counters with manual cache reclaim |
-| `luci-app-dvram-resources` | Status → Dvram Resources | On-demand resource counters and a separate read for filesystem capacity |
+| `luci-app-dvram-cleaner` | Services → Dvram Cleaner | Compact RAM and swap overview, three manual cache-reclaim modes, and zram controls for devices with `zram-swap` |
+| `luci-app-dvram-cleaner-lite` | Services → Dvram Cleaner Lite | RAM and swap counters with manual cache reclaim |
+| `luci-app-dvram-resources` | Services → Dvram Resources | On-demand resource counters and a separate read for filesystem capacity |
 
-<img src="docs/screenshots/01-full-desktop-fa.png" alt="Dvram Cleaner Full with Persian localization in LuCI" width="920">
+Each entry appears when its APK is installed and the LuCI session has access to it. On Vantage mobile, open **Services** in the bottom bar. The direct Full path is `/cgi-bin/luci/admin/services/dvram-cleaner`. Older bookmarks under `/cgi-bin/luci/admin/status/` continue to work.
+
+[GitHub release](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.4.10) · [Screenshots](docs/SCREENSHOTS.fa.md)
 
 ## Install on OpenWrt 25.12
 
-Extract the release archive and transfer the chosen APK files, `SHA256SUMS`, and the release public key to a temporary directory on the device. For the command below, copy the complete archive contents so the checksum list can be checked in one pass. Root access and LuCI's standard package dependencies are required.
+Extract the release archive and transfer the files to `/tmp/dvram-cleaner` on the device so the complete checksum list can be checked. Root access and LuCI's standard package dependencies are required. The 1.4.10 release uses a new signing key, included in the archive as `dvram-cleaner-release.pem`.
 
 ```sh
 cd /tmp/dvram-cleaner
@@ -22,15 +26,23 @@ sha256sum -c SHA256SUMS || exit 1
 keys=$(mktemp -d /tmp/dvram-keys.XXXXXX)
 trap 'rm -rf "$keys"' EXIT
 cp /etc/apk/keys/* dvram-cleaner-release.pem "$keys/"
-apk --keys-dir "$keys" add \
-  ./luci-app-dvram-cleaner-1.4.2-r1.apk \
-  ./luci-i18n-dvram-cleaner-fa-1.4.2-r1.apk && /etc/init.d/rpcd reload
+apk --keys-dir "$keys" add ./luci-app-dvram-cleaner-1.4.10-r1.apk
 ```
 
-The second APK is the optional Persian translation. When upgrading an existing translation, pass the app and its matching translation to APK together. Lite and Resources each work as separate packages. The installer uses a temporary key directory.
+Lite and Resources are independently installable. For Lite use `luci-app-dvram-cleaner-lite-1.4.10-r1.apk`. For Resources use `luci-app-dvram-resources-1.4.10-r1.apk`. The APK refreshes LuCI's RPC registrations on a running system. Reload the browser page to see the Services entries.
 
-## Verification
+If the older translation package for the edition being upgraded is installed, remove it before installing the new app. Those packages depend on the exact older application version. APK removes their translation files and any packaged fonts. LuCI's global language is independent of this step.
 
-The release was tested on OpenWrt 25.12.6 in isolated x86_64 and ARM64 virtual machines, with responsive checks in Chromium and WebKit. The virtual network benchmark did not establish the requested 0.5 ms latency bound. Cache reclaim can increase disk I/O, and zram operations can use CPU while they run. [Release measurements](docs/RELEASE-1.4.2.fa.md)
+| Edition being upgraded | Older package to remove if present |
+| --- | --- |
+| Full | `luci-i18n-dvram-cleaner-fa` |
+| Lite | `luci-i18n-dvram-cleaner-lite-fa` |
+| Resources | `luci-i18n-dvram-resources-fa` |
 
-The code is licensed under GPL-2.0-only. The bundled Vazir font files retain their OFL-1.1 license and attribution.
+## Source archive
+
+The code is licensed under GPL-2.0-only. Create a buildable source archive with the command below.
+
+```sh
+sh tools/source-archive.sh /path/to/Dvram-Cleaner-source.tar.xz
+```

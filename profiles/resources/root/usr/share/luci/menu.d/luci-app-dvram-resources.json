@@ -1,1 +1,12 @@
-{"admin/status/dvram-resources":{"title":"Dvram Resources","order":37,"action":{"type":"view","path":"dvram-resources"},"depends":{"acl":["luci-app-dvram-resources"]}}}
+{
+	"admin/services/dvram-resources": {
+		"title": "Dvram Resources",
+		"order": 17,
+		"action": { "type": "view", "path": "dvram-resources" },
+		"depends": { "acl": [ "luci-app-dvram-resources" ] }
+	},
+	"admin/status/dvram-resources": {
+		"action": { "type": "alias", "path": "admin/services/dvram-resources" },
+		"depends": { "acl": [ "luci-app-dvram-resources" ] }
+	}
+}

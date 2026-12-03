@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+.dvram-lite > div { margin-block: var(--v-sp-4, 16px); }
+.dvram-lite table { width: 100%; border-collapse: collapse; }
+.dvram-lite :is(th,td) {
+	padding: var(--v-sp-2, 8px);
+	border-bottom: 1px solid var(--v-line, #b9bec5);
+}
+.dvram-lite th { color: var(--v-text-2, currentColor); text-align: start; font-weight: 500; }
+.dvram-lite td { text-align: end; white-space: nowrap; font: var(--v-fs-sm, 12px)/1.4 var(--v-mono, monospace); }
+.dvram-lite tr:last-child > * { border: 0; }
+.dvram-lite .dvram-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.dvram-lite label { display: grid; gap: 4px; max-width: 100%; }
+.dvram-lite select { width: 100%; }
+.dvram-modal { direction: ltr; text-align: start; }
+@media (max-width: 560px) {
+	.dvram-lite label { width: 100%; }
+	.dvram-lite .cbi-button, .dvram-lite select { min-height: 44px; }
+}

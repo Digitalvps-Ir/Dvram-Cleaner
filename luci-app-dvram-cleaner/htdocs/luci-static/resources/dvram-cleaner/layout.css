@@ -1,158 +1,168 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-@font-face {
-	font-family: "Dvram Vazir";
-	src: url("Vazir-Regular.woff2") format("woff2");
-	font-weight: 400;
-	font-display: swap;
-}
-
-@font-face {
-	font-family: "Dvram Vazir";
-	src: url("Vazir-Bold.woff2") format("woff2");
-	font-weight: 700;
-	font-display: swap;
-}
-
-#dvram-cleaner,
-#modal_overlay > .dvram-modal {
-	font-family: "Dvram Vazir", system-ui, sans-serif;
-	font-size: 15px;
-	line-height: 1.55;
+.dvram-shell {
+	--dv-gap: var(--v-sp-4, 16px);
+	--dv-small-gap: var(--v-sp-2, 8px);
+	--dv-pad-x: var(--v-card-px, 16px);
+	--dv-line: var(--v-line, #b9bec5);
+	--dv-muted: var(--v-text-2, currentColor);
+	--dv-mono: var(--v-mono, ui-monospace, monospace);
+	min-inline-size: 0;
 	overflow-wrap: anywhere;
 }
 
-#dvram-cleaner {
-	max-inline-size: 58rem;
-	margin-inline: auto;
-}
+.dvram-shell [hidden] { display: none !important; }
 
-#dvram-cleaner :is(h2, h3, h4),
-#modal_overlay > .dvram-modal h4 {
-	font-family: inherit;
-	font-weight: 700;
-	line-height: 1.35;
-	text-wrap: balance;
-}
-
-#dvram-cleaner h2 { font-size: clamp(20px, 4.5vw, 26px); }
-#dvram-cleaner h3 { font-size: 19px; }
-#dvram-cleaner h4, #modal_overlay > .dvram-modal h4 { font-size: 17px; }
-
-#dvram-cleaner .dvram-heading {
+.dvram-toolbar, .dvram-controls {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
-	gap: .5rem .75rem;
-	margin-block-end: 1rem;
+	flex-wrap: wrap;
+	gap: var(--dv-small-gap);
 }
 
-#dvram-cleaner .dvram-heading h2 { margin: 0; }
-#dvram-cleaner meter { display: block; inline-size: 100%; block-size: 1rem; margin-block: .4rem; }
+.dvram-toolbar { justify-content: space-between; margin-block: var(--dv-gap); }
+:where(.dvram-shell .dvram-card) {
+	border: 1px solid var(--dv-line);
+	border-radius: var(--v-r-lg, 8px);
+	padding: var(--dv-gap) var(--dv-pad-x);
+	margin: 0 0 var(--dv-gap);
+	min-inline-size: 0;
+}
 
-#dvram-cleaner .dvram-table {
+.dvram-shell .dvram-table {
 	inline-size: 100%;
 	table-layout: fixed;
-	margin-block: .25rem .75rem;
+	border-collapse: collapse;
 }
 
-#dvram-cleaner .dvram-table .td {
-	padding: .5rem .6rem;
-	font-size: inherit;
-	line-height: inherit;
+.dvram-shell .dvram-table :is(th,td) {
+	padding: var(--dv-small-gap);
+	border: 0;
+	border-block-end: 1px solid var(--dv-line);
+	background: none;
+	color: inherit;
 	white-space: normal;
 	vertical-align: middle;
 }
 
-#dvram-cleaner .dvram-table th {
-	inline-size: 56%;
-	font-weight: 400;
-	text-align: start;
-}
-
-#dvram-cleaner .dvram-table td {
+.dvram-shell .dvram-table tr:last-child :is(th,td) { border-block-end: 0; }
+.dvram-shell .dvram-table tr:hover :is(th,td) { background: var(--v-hover, #8881); }
+.dvram-shell .dvram-table th { text-align: start; font-weight: 500; color: var(--dv-muted); }
+.dvram-shell .dvram-table th[scope="row"] { inline-size: 64%; }
+.dvram-shell .dvram-table td { text-align: end; }
+.dvram-shell .dvram-table td[dir="ltr"], .dvram-shell .dvram-number {
+	font-family: var(--dv-mono);
 	font-variant-numeric: tabular-nums;
-	unicode-bidi: isolate;
-	text-align: end;
 }
+.dvram-controls { align-items: end; }
 
-#dvram-cleaner[dir="rtl"] .dvram-table td { text-align: left; }
-
-#dvram-cleaner details > summary {
-	cursor: pointer;
-	box-sizing: border-box;
-	padding-block: .65rem;
-	min-block-size: 44px;
-	font-weight: 700;
-}
-
-#dvram-cleaner .dvram-advanced {
-	padding: 0 .85rem;
-	border: 1px solid var(--border-color-low, #8888);
-	border-radius: .55rem;
-}
-
-#dvram-cleaner .dvram-advanced[open] { padding-block-end: .65rem; }
-#dvram-cleaner .dvram-advanced > summary { font-size: 16px; }
-
-#dvram-cleaner .dvram-controls,
-#modal_overlay .dvram-confirm-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: .5rem;
-}
-
-#dvram-cleaner .dvram-settings {
+.dvram-field {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-	align-items: end;
-	gap: .6rem;
-}
-
-#dvram-cleaner .dvram-settings label { display: grid; gap: .3rem; min-inline-size: 0; }
-#dvram-cleaner .dvram-settings :is(input, select) { inline-size: 100%; }
-
-#dvram-cleaner :is(button, input, select),
-#modal_overlay .dvram-modal button {
-	box-sizing: border-box;
+	gap: var(--v-sp-1, 4px);
 	min-inline-size: 0;
 	max-inline-size: 100%;
-	min-block-size: 38px;
-	font: inherit;
+	color: var(--dv-muted);
 }
 
-#dvram-cleaner button, #modal_overlay .dvram-modal button { white-space: normal; }
-#dvram-cleaner select { white-space: nowrap; }
+.dvram-field :is(input, select) { inline-size: 100%; margin: 0; }
+.dvram-field input[type="number"] { direction: ltr; }
 
-#dvram-cleaner :is(button, input, select, summary):focus-visible,
-#modal_overlay .dvram-modal button:focus-visible {
-	outline: 2px solid currentColor;
+.dvram-shell :is(.cbi-button, select, input),
+#modal_overlay > .dvram-modal button {
+	min-block-size: var(--v-ctl-h, 34px);
+	max-inline-size: 100%;
+}
+
+.dvram-shell .cbi-button, #modal_overlay > .dvram-modal button { white-space: normal; }
+#modal_overlay > .dvram-modal { direction: ltr; text-align: start; }
+
+@media (max-width: 560px) {
+	.dvram-shell :is(.cbi-button, input, select),
+	#modal_overlay > .dvram-modal button { min-block-size: 44px; }
+	.dvram-controls > .dvram-field { flex-basis: 100%; }
+}
+
+/* Full view only */
+.dvram-shell {
+	--dv-focus: var(--v-focus, #28609b);
+	--dv-meter: var(--v-meter, #2465b1);
+}
+
+.dvram-toolbar > .dvram-tabs { max-inline-size: 100%; margin: 0; }
+.dvram-tabs a[role="tab"] {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-block-size: var(--v-ctl-h, 34px);
+}
+
+.dvram-shell :is([role="tabpanel"], [role="tab"], summary):focus-visible {
+	outline: 2px solid var(--dv-focus);
 	outline-offset: 2px;
 }
 
-#modal_overlay > .dvram-modal {
-	box-sizing: border-box;
-	inline-size: min(34rem, calc(100% - 1.5rem));
-	min-inline-size: 0;
-	margin: clamp(1rem, 8vh, 4rem) auto;
-	text-align: start;
+.dvram-overview {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--dv-gap);
 }
 
-#modal_overlay > .dvram-modal.dvram-rtl { direction: rtl; }
-#modal_overlay > .dvram-modal p { line-height: 1.55; text-wrap: pretty; }
-#modal_overlay .dvram-confirm-actions { justify-content: flex-end; }
+.dvram-overview > .dvram-card { margin-block-end: 0; }
 
+.dvram-reading {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--dv-small-gap);
+	margin-block-end: var(--dv-small-gap);
+}
+
+:where(.dvram-reading > .v-meter-big) { font-size: 20px; font-variant-numeric: tabular-nums; }
+:where(.dvram-reading > .v-meter-sub) {
+	color: var(--dv-muted);
+	font: 12px var(--dv-mono);
+	white-space: nowrap;
+}
+
+.dvram-shell meter { display: block; inline-size: 100%; block-size: 6px; }
+.dvram-shell meter::-webkit-meter-bar { background: var(--v-surface-3, #a1aab75c); border: 0; }
+.dvram-shell meter::-webkit-meter-optimum-value { background: var(--dv-meter); }
+.dvram-shell meter::-webkit-meter-suboptimum-value { background: var(--v-warn, #e59b20); }
+.dvram-shell meter::-moz-meter-bar { background: var(--dv-meter); }
+
+.dvram-status {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: var(--dv-small-gap);
+	margin-block-end: var(--dv-gap);
+	color: var(--dv-muted);
+}
+
+.dvram-shell .dvram-details {
+	margin-block-start: var(--dv-small-gap);
+	border-block-start: 1px solid var(--dv-line);
+}
+
+.dvram-shell h3 + .dvram-details { margin-block-start: 0; border-block-start: 0; }
+
+.dvram-details > summary {
+	display: list-item;
+	padding-block: var(--dv-small-gap);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.dvram-details[open] > summary { margin-block-end: var(--dv-small-gap); }
+
+.dvram-settings {
+	display: grid;
+	align-items: end;
+	gap: var(--dv-gap);
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
 @media (max-width: 560px) {
-	#dvram-cleaner :is(button, input, select),
-	#modal_overlay .dvram-modal button {
-		min-block-size: 44px;
-		font-size: 16px;
-	}
-	#dvram-cleaner button, #modal_overlay .dvram-modal button { min-inline-size: 44px; }
-
-	#dvram-cleaner .dvram-controls > :is(button, select) { flex: 1 1 9rem; }
-	#dvram-cleaner .dvram-controls > select { flex-basis: 100%; }
-	#dvram-cleaner .dvram-advanced { padding-inline: .6rem; }
-	#dvram-cleaner .dvram-table .td { padding-inline: .35rem; }
+	.dvram-overview { grid-template-columns: 1fr; }
+	.dvram-shell :is([role="tab"], summary) { min-block-size: 44px; }
 }

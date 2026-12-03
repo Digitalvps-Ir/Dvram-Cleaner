@@ -1,7 +1,7 @@
 {
-	"admin/status/dvram-cleaner": {
+	"admin/services/dvram-cleaner": {
 		"title": "Dvram Cleaner",
-		"order": 35,
+		"order": 15,
 		"action": {
 			"type": "view",
 			"path": "dvram-cleaner"
@@ -11,5 +11,9 @@
 				"luci-app-dvram-cleaner"
 			]
 		}
+	},
+	"admin/status/dvram-cleaner": {
+		"action": { "type": "alias", "path": "admin/services/dvram-cleaner" },
+		"depends": { "acl": [ "luci-app-dvram-cleaner" ] }
 	}
 }

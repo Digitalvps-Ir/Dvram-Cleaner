@@ -1,0 +1,3 @@
+/docs/screenshots export-ignore
+/README.fa.md export-ignore
+/docs/*.fa.md export-ignore
