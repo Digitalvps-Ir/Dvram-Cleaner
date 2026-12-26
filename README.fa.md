@@ -1,20 +1,105 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dvram-hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/dvram-hero-light.svg">
+  <img src="docs/assets/dvram-hero-dark.svg" alt="Dvram Cleaner — مدیریت درخواستی حافظه، کش و zram در OpenWrt" width="1280">
+</picture>
+
 # Dvram Cleaner
 
-مخزن در **۲۰۲۶-۱۲-۲۶** با سورس توسعهٔ محلی همگام شد؛ نسخهٔ عمومی قبلی 1.4.10 بود. رابط برنامه انگلیسی است و فونت را از تم، از جمله Vantage، می‌گیرد. فونت همراه، daemon دائمی یا پاک‌سازی زمان‌بندی‌شده اضافه نشده است.
+**ابزار متمرکز مدیریت حافظه برای روتر OpenWrt**<br>وضعیت را ببین، کش را بشناس و با اختیار خودت اقدام کن
 
-| مسیر | نسخه | خروجی |
-|---|---|---|
-| OpenWrt 25.12 در ریشهٔ مخزن | 1.6.8-r2 | Full، Lite و Resources به‌صورت APK جدا برای هر معماری؛ آزمایشی |
-| [X28/OpenWrt 23.05.5](ports/x28-23.05) | 1.6.7-8 | Full با IPK برای aarch64_generic و آداپتور اختیاری سرویس zram |
+[![Validate sources](https://github.com/Digitalvps-Ir/Dvram-Cleaner/actions/workflows/validate.yml/badge.svg)](https://github.com/Digitalvps-Ir/Dvram-Cleaner/actions/workflows/validate.yml) [![OpenWrt LuCI](https://img.shields.io/badge/OpenWrt-LuCI-0099c7?style=flat-square)](https://openwrt.org/docs/guide-user/luci/start) [![Core C and ucode](https://img.shields.io/badge/Core-C_%2B_ucode-237a5a?style=flat-square)](README.md#how-it-works) [![GPL-2.0-only](https://img.shields.io/badge/License-GPL--2.0--only-687782?style=flat-square)](COPYING)
 
-این دو مسیر جایگزین مستقیم یکدیگر نیستند. فایل نصب باید با معماری، firmware و package manager دستگاه تطابق داشته باشد. خروجی و checksum در [Releases](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases) قرار می‌گیرند.
+[**دانلود نسخه‌ها**](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases) · [**معماری و راهنمای کامل**](README.md) · [**گزارش تست‌ها**](docs/PUBLICATION-2026-12-26.md) · [**English**](README.md)
 
-تغییرات شامل طراحی رابط، سبک‌سازی/minify، معماری C و ucode، خواندن منابع با بافر محدود، محافظ‌های Compact، خواندن جزئیات zram هنگام درخواست، کنترل overflow، کاهش کار Overview در X28 و اصلاح تشخیص نتیجهٔ نوشتن در ucode قدیمی آن است. [تغییرات کامل](CHANGELOG.md) و [یادداشت X28](ports/x28-23.05/RELEASE.fa.md) را ببینید.
+</div>
 
-منوها در **Services** هستند: Dvram Cleaner، و در مسیر APK دو گزینهٔ Dvram Cleaner Lite و Dvram Resources. Full و Lite جایگزین یکدیگرند. پاک‌سازی دستی کش ممکن است بعداً I/O و مصرف CPU را برای بازسازی کش بالا ببرد؛ زیادشدن Free RAM به‌تنهایی معیار بهترشدن شبکه نیست.
+---
 
-**رفع کامل جیتر تأیید نشده است.** در [گزارش PktMon](docs/X28-PKTMON-2026-12-26.fa.md)، تایمر آمار حدود ۱۶ میلی‌ثانیه‌ای در hw_nat و یک پاسخ دیررس ۶۰۳ میلی‌ثانیه‌ای در مسیر NIC/رادیو ثبت شدند. تنظیمات آزمایشی تمام شروط را پاس نکردند و برگشتند؛ به‌عنوان فیکس دائمی منتشر نشده‌اند. نسخهٔ برنامه روی روتر در این همگام‌سازی تغییر نمی‌کند.
+## کار کمتر در پس‌زمینه، کنترل روشن‌تر
 
-سورس، تست‌های ایزوله، راهنمای ساخت و گزارش‌های قابل‌انتشار داخل مخزن هستند. کلید خصوصی امضا، رمز، بکاپ تنظیمات و packet capture خام خانگی منتشر نمی‌شوند. تصاویر قدیمی docs/screenshots مربوط به نسخه‌های تاریخی هستند.
+Dvram ابزارهای RAM، کش، zram و منابع را در LuCI کنار هم قرار می‌دهد. رابط برنامه **انگلیسی** است؛ چیدمان واکنش‌گرا دارد و فونت را از تم فعال، از جمله **Vantage**، می‌گیرد. اطلاعات با درخواست خوانده می‌شوند و تغییر حافظه به تأیید کاربر نیاز دارد
 
-[راهنمای اصلی و تست‌ها](README.md) · [ساخت و نصب OpenWrt 25.12](docs/OPENWRT-25.12.md) · [ساخت و نصب X28](ports/x28-23.05/README.md)
+**بدون worker دائمی Dvram · بدون پاک‌سازی زمان‌بندی‌شده · بدون فونت همراه · بدون تلاش مجدد در پس‌زمینه**
+
+## داخل جعبه‌ابزار
+
+| بخش | کاربرد |
+| :--- | :--- |
+| 🧠 **Memory** | نمای RAM و Swap و شمارنده‌های تکمیلی هنگام درخواست |
+| 🧹 **Cache** | سه حالت آزادسازی دستی، راهنمای زمینه‌ای و نمایش حافظه قبل و بعد |
+| 🗜️ **zram** | جزئیات دستگاه، تنظیمات و عملیات دستی تأییدشده |
+| 📊 **Resources** | خواندن درخواستی منابع و ظرفیت فایل‌سیستم در نسخهٔ اختیاری APK |
+| ⚙️ **هستهٔ C و ucode** | خواندن با بافر محدود و واگذاری عملیات پشتیبانی‌شده به helper با مسیر ثابت |
+| 🎨 **هماهنگی با تم** | تب‌ها و کنترل‌های فشرده، چیدمان موبایل و تایپوگرافی تم فعال |
+
+## کدام نسخه برای دستگاه توست؟
+
+> [!IMPORTANT]
+> نسخه را با **firmware، معماری و package manager** تطبیق بده؛ APK و IPK دو مسیر مستقل‌اند و عدد نسخهٔ بالاتر به معنی سازگاری نیست
+
+| | OpenWrt 25.12 | X28 با OpenWrt فروشنده 23.05.5 |
+| :--- | :--- | :--- |
+| نسخه | `1.6.8-r2` | `1.6.7-8` |
+| قالب | APK امضاشده | IPK / opkg |
+| معماری | `x86_64` یا `aarch64_cortex-a53` | `aarch64_generic` |
+| خروجی | Full، Lite و Resources | Full و آداپتور اختیاری سرویس zram |
+| وضعیت | آزمایشی؛ بسته‌های آزمایشگاه موجود | تطابق فایل‌های نصب‌شده قبلاً بررسی شده؛ پذیرش شبکه هنوز باز است |
+| دریافت | [دانلود APK](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [دانلود IPK مخصوص X28](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-8) |
+| راهنما | [ساخت و نصب](docs/OPENWRT-25.12.md) | [سازگاری، وابستگی‌ها و ساخت](ports/x28-23.05/README.md) |
+
+Full و Lite جایگزین یکدیگرند و Resources اختیاری است. Lite و Resources فعلاً در مسیر APK منتشر شده‌اند؛ مسیر X28 فقط Full دارد. منوها زیر **Services** قرار دارند
+
+<details>
+<summary><strong>حجم فایل‌های نصب و بررسی صحت</strong></summary>
+
+اعداد زیر حجم فایل نصب‌اند، نه فضای پس از نصب یا مصرف RAM
+
+| بسته | APK / x86_64 | APK / aarch64_cortex-a53 | IPK / X28 |
+| :--- | ---: | ---: | ---: |
+| Full | 18,289 B | 18,018 B | 20,031 B |
+| Lite | 6,573 B | 6,619 B | — |
+| Resources | 5,978 B | 6,103 B | — |
+| آداپتور اختیاری zram | — | — | 989 B |
+
+هر Release آرشیو سورس و SHA256SUMS دارد. ZIP هر معماری APK، کلید عمومی و checksum داخلی را هم دارد. پیش از نصب، صحت فایل‌ها و اعتماد به کلید را بررسی کن. آداپتور اختیاری X28 با `zram-swap` تداخل بسته دارد؛ جایگزینی سرویس فروشنده به بررسی دستگاه نیاز دارد
+
+[مشخصات دقیق فایل‌ها](docs/validation/publication-assets.json)
+
+</details>
+
+## معماری و اعتبارسنجی
+
+درخواست پنل از RPC و کنترل دسترسی عبور می‌کند؛ خواندن‌ها به مسیر C با parser محدود می‌روند و عملیات دستی از محافظ‌های مشترک قفل، cooldown و حسگرهای موجود فشار/ترافیک استفاده می‌کنند. در X28، Overview فقط meminfo را می‌خواند و جزئیات بیشتر هنگام درخواست دریافت می‌شوند
+
+[نمودار معماری](README.md#how-it-works) · [تست‌های GitHub Actions](https://github.com/Digitalvps-Ir/Dvram-Cleaner/actions/workflows/validate.yml) · [نتایج و حدود آزمون‌ها](docs/PUBLICATION-2026-12-26.md)
+
+> [!NOTE]
+> **عدد Free RAM تنها معیار موفقیت نیست.** آزادسازی کش ممکن است بعداً I/O و CPU لازم برای بازسازی آن را بالا ببرد. نبود حسگر اختیاری، تضمین بی‌اثر بودن عملیات روی تأخیر نیست؛ پاک‌سازی کش و Compact خودکار زمان‌بندی نشده‌اند
+
+<details>
+<summary><strong>بررسی شبکه: چه چیزی هنوز باز است؟</strong></summary>
+
+یک callback آمار حدود **۱۶ میلی‌ثانیه‌ای** در hw_nat و یک پاسخ دیررس **۶۰۳ میلی‌ثانیه‌ای** در مسیر NIC/رادیو ثبت شدند. آزمون‌های IRQ، مهار اسکن و جابه‌جایی تایمر همهٔ شروط CPU، سرعت و تأخیر را تأیید نکردند؛ تنظیمات برگشتند و به‌عنوان فیکس دائمی منتشر نشده‌اند
+
+کابل یا کلاینت دوم برای کنترل مستقل موجود نبود. تضمین صفرشدن جیتر، صفر packet loss یا ثابت‌ماندن سرعت مطرح نشده است
+
+[گزارش کامل PktMon](docs/X28-PKTMON-2026-12-26.fa.md)
+
+</details>
+
+## سورس و مستندات
+
+[راهنمای اصلی](README.md) · [تغییرات نسخه‌ها](CHANGELOG.md) · [یادداشت X28](ports/x28-23.05/RELEASE.fa.md) · [ابزارهای آزمایشگاهی مستقل](labs/windows-pktmon)
+
+کلید خصوصی امضا، رمز، بکاپ تنظیمات و packet capture خام خانگی منتشر نمی‌شوند. تصاویر docs/screenshots تاریخی‌اند؛ هدر این صفحه یک تصویرسازی برند است، نه تصویر پنل یا اندازه‌گیری عملکرد
+
+---
+
+<div align="center">
+
+**Dvram Cleaner** · [DigitalVPS](https://github.com/Digitalvps-Ir)<br>[GPL-2.0-only](COPYING) · [گزارش اشکال](https://github.com/Digitalvps-Ir/Dvram-Cleaner/issues) · [English](README.md)
+
+</div>

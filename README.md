@@ -1,53 +1,168 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dvram-hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/dvram-hero-light.svg">
+  <img src="docs/assets/dvram-hero-dark.svg" alt="Dvram Cleaner — Memory, on your terms. On-demand OpenWrt LuCI tools." width="1280">
+</picture>
+
 # Dvram Cleaner
 
-On-demand memory, cache, zram and resource tools for OpenWrt LuCI. English interface, responsive layouts and typography inherited from the active theme, including Vantage. No bundled fonts, resident Dvram daemon, scheduled cache drops or automatic retry loop.
+**A focused memory toolkit for your OpenWrt router.**<br>Inspect RAM. Understand cache. Manage zram. Stay in control.
 
-This repository was synchronized with the local development work on **2026-12-26**. The previous public source was 1.4.10. Two build tracks are available; version numbers alone do not make their packages interchangeable.
+[![Validate sources](https://github.com/Digitalvps-Ir/Dvram-Cleaner/actions/workflows/validate.yml/badge.svg)](https://github.com/Digitalvps-Ir/Dvram-Cleaner/actions/workflows/validate.yml) [![OpenWrt LuCI](https://img.shields.io/badge/OpenWrt-LuCI-0099c7?style=flat-square)](https://openwrt.org/docs/guide-user/luci/start) [![C and ucode](https://img.shields.io/badge/Core-C_%2B_ucode-237a5a?style=flat-square)](#how-it-works) [![License GPL-2.0-only](https://img.shields.io/badge/License-GPL--2.0--only-687782?style=flat-square)](COPYING)
 
-| Track | Source | Package format | Status |
-|---|---|---|---|
-| OpenWrt 25.12, Full / Lite / Resources | Repository root, **1.6.8-r2** | Signed APK; separate x86_64 and aarch64_cortex-a53 archives | Experimental; existing lab packages, not newly accepted on every physical router |
-| ZLT X28 vendor OpenWrt 23.05.5, kernel 4.19.205 | [ports/x28-23.05](ports/x28-23.05), **1.6.7-8** | IPK, aarch64_generic | Installed payload previously verified on X28; end-to-end network acceptance remains open |
+[**Download**](#choose-your-build) &nbsp; · &nbsp; [**Features**](#the-toolkit) &nbsp; · &nbsp; [**Architecture**](#how-it-works) &nbsp; · &nbsp; [**Build & test**](#build--test) &nbsp; · &nbsp; [**فارسی**](README.fa.md)
 
-Download packages and checksums from [Releases](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases). Check the actual firmware, architecture and package manager before choosing a build. Full and Lite are alternatives. Resources is optional in the 25.12 track. The X28 track currently publishes Full and a separate, optional zram service adapter; it does not publish X28 Lite/Resources IPKs.
+</div>
 
-## Interface and behavior
+---
 
-- **Services → Dvram Cleaner**: memory/swap overview, detailed Memory and Cache panels, confirmed manual reclaim and zram settings/actions.
-- **Services → Dvram Cleaner Lite**: smaller RAM/swap and manual-reclaim interface, in the APK track.
-- **Services → Dvram Resources**: explicit resource and filesystem-capacity reads, in the APK track.
-- Manual operations use locking, cooldown and available pressure/traffic guards. Missing optional sensors are not a guarantee of safe latency.
-- The X28 Overview reads only meminfo; full VM counters remain available on demand. Saving confirmed settings avoids unnecessary follow-up reads.
-- Reclaiming clean cache can require later reads and increase I/O. Free RAM alone is not a measure of network quality. Reclaim and zram Compact are not scheduled automatically.
+## Less background work. More deliberate control.
 
-## Changes since the previous public source
+Dvram brings memory, cache and zram controls into LuCI with an English interface, responsive layouts and typography inherited from your theme, including **Vantage**. Reads happen on request. Memory-changing actions require confirmation.
 
-The [changelog](CHANGELOG.md) covers the UI revisions, minification, C/ucode hybrid readers, bounded resource parsing, native Compact guards, lazy zram details and overflow checks through 1.6.8-r2. The X28 port adds shared service guards, reduced Overview work and a write-result fix for its older ucode implementation. See [X28 release notes](ports/x28-23.05/RELEASE.fa.md).
+**No resident Dvram worker · No scheduled cache drops · No bundled fonts · No background retry loop**
 
-The historical screenshots under docs/screenshots show older releases and are not an acceptance preview of these builds.
+## The toolkit
 
-## Installation and building
+| 🧠 Memory | 🧹 Cache | 🗜️ zram |
+| :--- | :--- | :--- |
+| RAM and swap overview, available memory and detailed counters when requested. | Three manual reclaim modes, contextual advice and before/after memory snapshots. | Device details, settings and confirmed manual actions with supported service integration. |
+| **📊 Resources** | **⚙️ Native readers** | **🎨 Theme-aware UI** |
+| Explicit resource and filesystem-capacity reads in the optional APK edition. | C readers with bounded parsing and fixed-path ucode delegation for supported operations. | Compact tabs and controls, mobile layouts and the active theme's typography. |
 
-- [OpenWrt 25.12 installation, APK signature verification and development lab](docs/OPENWRT-25.12.md)
-- [X28 IPK installation, source and build prerequisites](ports/x28-23.05/README.md)
-- [Publication validation and package manifest](docs/PUBLICATION-2026-12-26.md)
+### Pick the interface you need
 
-The source archive includes both tracks. It does not contain signing private keys, modem credentials, router configuration backups or raw household packet captures. Generic APK builds require your own signing key and the documented SDK/minifier toolchain. X28 uses Clang and the AArch64 GNU linker; its build creates packages locally and does not connect to a router.
+| Edition | What you get | LuCI menu |
+| :--- | :--- | :--- |
+| **Full** | Memory overview, cache tools and zram controls | `Services → Dvram Cleaner` |
+| **Lite** | RAM/swap counters and manual cache reclaim | `Services → Dvram Cleaner Lite` |
+| **Resources** | Resource counters and filesystem capacity | `Services → Dvram Resources` |
 
-## Network investigation: unresolved limits
+Full and Lite are alternatives. Resources is optional. **Lite and Resources are currently published in the OpenWrt 25.12 APK track; the X28 IPK track publishes Full only.**
 
-The [live X28 PktMon report](docs/X28-PKTMON-2026-12-26.fa.md) identifies an approximately 16 ms hw_nat accounting callback on CPU0, and a separate 603 ms late packet in the NIC/radio path. Moving IRQs, suppressing scans and relocating the timer did not establish all CPU/throughput/latency requirements, so those experiments were restored. They are **not shipped as fixes**.
+## Choose your build
 
-No zero-jitter, zero-loss or unchanged-throughput guarantee is made. A second client or wired control was unavailable. PktMon cannot independently distinguish the Windows adapter, RF conditions and vendor radio firmware for that remaining gap. [Lab tools](labs/windows-pktmon) are separate from the installed application.
+> [!IMPORTANT]
+> Match the **firmware, architecture and package manager**. The APK and X28 IPK tracks are separate; a higher version number does not make one compatible with the other.
 
-## Local checks
+| | OpenWrt 25.12 | X28 vendor OpenWrt 23.05.5 |
+| :--- | :--- | :--- |
+| **Version** | `1.6.8-r2` | `1.6.7-8` |
+| **Format** | Signed **APK** | **IPK** / opkg |
+| **Architecture** | `x86_64` or `aarch64_cortex-a53` | `aarch64_generic` |
+| **Editions** | Full · Lite · Resources | Full · optional zram service adapter |
+| **Source** | [Repository root](luci-app-dvram-cleaner) | [X28 port](ports/x28-23.05) |
+| **Status** | Experimental; existing lab packages | Previously verified installed payload; network acceptance open |
+| **Get started** | [Download APK archives](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [Download X28 IPKs](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-8) |
+
+<details>
+<summary><strong>Installer sizes & package verification</strong></summary>
+
+These are installer bytes, **not installed footprint or runtime RAM**.
+
+| Package | x86_64 APK | aarch64_cortex-a53 APK | X28 IPK |
+| :--- | ---: | ---: | ---: |
+| Full | 18,289 B | 18,018 B | 20,031 B |
+| Lite | 6,573 B | 6,619 B | — |
+| Resources | 5,978 B | 6,103 B | — |
+| Optional X28 zram adapter | — | — | 989 B |
+
+Each release includes **SHA256SUMS** and the source archive. Architecture-specific APK ZIPs also include their internal checksums and signing public key. Verify checksums and establish trust in the public key before installation. Details: [package manifest](docs/validation/publication-assets.json) and [validation notes](docs/PUBLICATION-2026-12-26.md).
+
+The optional X28 adapter provides/conflicts with `zram-swap`; review the existing vendor service before replacing it.
+
+</details>
+
+## How it works
+
+```mermaid
+flowchart TD
+    UI["LuCI panel · explicit request"] --> RPC["rpcd · access controls"]
+    RPC --> READ["C readers · bounded parsing"]
+    RPC --> ACT["Manual action · user confirmation"]
+    READ --> DATA["Kernel memory / swap / resource data"]
+    ACT --> GUARD["Shared lock + cooldown + available pressure / traffic guards"]
+    GUARD --> APPLY["Supported native action or fixed-path ucode helper"]
+    APPLY --> RESULT["Result returned to the panel"]
+    DATA --> RESULT
+    classDef panel fill:#102d29,stroke:#39b886,color:#eefbf5
+    classDef step fill:#122532,stroke:#6593ad,color:#f0f7fc
+    class UI,RESULT panel
+    class RPC,READ,ACT,DATA,GUARD,APPLY step
+```
+
+The diagram summarizes the two build tracks; exact RPC paths differ. On **X28**, Overview reads `/proc/meminfo` without VM-counter, PSI or interface sampling. Full counters remain available on demand. Confirmed settings and boot writes reuse their returned result to avoid redundant reads.
+
+## Built to be measured
+
+| Evidence | What it establishes |
+| :--- | :--- |
+| **Native guard fixtures** | Rejection paths, input checks and exact dispatch rules in private test filesystems |
+| **X28 UI & service fixtures** | Request behavior, draft retention and shared service routing |
+| **WSL rebuild comparison** | X28 rebuilt IPK payloads match the preserved originals |
+| **Six APK signatures** | Existing packages verify against their matching public key |
+| **[GitHub Actions](https://github.com/Digitalvps-Ir/Dvram-Cleaner/actions/workflows/validate.yml)** | Repeatable isolated checks on pushes and pull requests |
+
+Read the [publication validation](docs/PUBLICATION-2026-12-26.md) for scopes and results. Fixtures and VM timings are not physical-router network acceptance.
+
+> [!NOTE]
+> **Free RAM is not the whole goal.** Reclaiming clean cache can cause later reads and increase I/O or CPU. Missing optional sensors do not prove an action is latency-safe. Cache reclaim and Compact are not scheduled automatically.
+
+<details>
+<summary><strong>Network investigation — what is still open?</strong></summary>
+
+The live X28 investigation identified an approximately **16 ms `hw_nat` accounting callback** on CPU0 and a separate **603 ms late packet** in the NIC/radio path. Moving IRQs, suppressing scans and relocating the timer did not establish all CPU, throughput and latency requirements. Those experiments were restored and **are not shipped as fixes**.
+
+No zero-jitter, zero-loss or unchanged-throughput guarantee is made. A second client or wired control was unavailable; PktMon alone cannot separate the Windows adapter, RF conditions and vendor radio firmware for the remaining gap.
+
+[Read the complete report](docs/X28-PKTMON-2026-12-26.fa.md) · [Inspect the separate lab tools](labs/windows-pktmon)
+
+</details>
+
+## Build & test
+
+| Guide | Start here |
+| :--- | :--- |
+| **OpenWrt 25.12** | [Installation, signatures, SDK build and isolated lab](docs/OPENWRT-25.12.md) |
+| **X28 / 23.05** | [IPK compatibility, dependencies and build prerequisites](ports/x28-23.05/README.md) |
+| **Release history** | [Changelog](CHANGELOG.md) · [X28 release notes](ports/x28-23.05/RELEASE.fa.md) |
+
+Run the isolated checks on Linux or WSL:
 
 ```sh
 python3 tests/compact-fixture.py
-(cd ports/x28-23.05/source && python3 tests/compact-fixture.py && python3 tests/service-fixture.py)
+
+(cd ports/x28-23.05/source &&   python3 tests/compact-fixture.py &&   python3 tests/service-fixture.py)
+
 node ports/x28-23.05/test-ui.cjs
 ```
 
-These are isolated fixture tests; they are not live WAN or RF benchmarks. The CI workflow runs these checks without router credentials. Historical QEMU benchmark scripts require their own documented firmware/toolchain fixtures and should not be pointed at production devices.
+The generic build requires its documented SDK, minifiers and your signing key. The X28 build uses Clang and AArch64 GNU binutils. Builds do not connect to a router. Historical QEMU harnesses require their own lab fixtures; keep them separate from production devices.
 
-GPL-2.0-only; see [COPYING](COPYING).
+<details>
+<summary><strong>Repository map</strong></summary>
+
+```text
+Dvram-Cleaner/
+├── luci-app-dvram-cleaner/   Full LuCI source + ucode fallback
+├── profiles/                Lite + Resources
+├── tools/                   Native readers, guards + build tools
+├── tests/                   Isolated fixtures + historical lab harnesses
+├── ports/x28-23.05/         Matching X28 source, builder + service adapter
+├── labs/windows-pktmon/     Separate diagnostic tools
+└── docs/                    Guides, validation + investigation reports
+```
+
+The source archive includes both tracks. It excludes credentials, signing private keys, live router configuration backups and raw household packet captures. Screenshots under `docs/screenshots` are historical, not previews of the latest build. The header artwork is an illustration, not a dashboard or performance measurement.
+
+</details>
+
+---
+
+<div align="center">
+
+**Dvram Cleaner** · Built by [DigitalVPS](https://github.com/Digitalvps-Ir)<br>[GPL-2.0-only](COPYING) · [Report an issue](https://github.com/Digitalvps-Ir/Dvram-Cleaner/issues) · [فارسی](README.fa.md)
+
+</div>
