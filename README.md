@@ -1,48 +1,53 @@
 # Dvram Cleaner
 
-Dvram Cleaner is an on-demand memory utility for LuCI on OpenWrt 25.12. The dashboard reads memory on request. Cache reclaim and zram changes require confirmation. Dvram starts no periodic polling task or resident worker.
+On-demand memory, cache, zram and resource tools for OpenWrt LuCI. English interface, responsive layouts and typography inherited from the active theme, including Vantage. No bundled fonts, resident Dvram daemon, scheduled cache drops or automatic retry loop.
 
-File-cache reclaim synchronizes pending writes first. Slab-only reclaim skips that synchronization. Dvram checks that the default zram device is empty before asking OpenWrt to start swap.
+This repository was synchronized with the local development work on **2026-12-26**. The previous public source was 1.4.10. Two build tracks are available; version numbers alone do not make their packages interchangeable.
 
-Dvram's interface is English. When Vantage is active, Dvram uses the theme's typography for text, controls, and measurements. The app includes no font files.
+| Track | Source | Package format | Status |
+|---|---|---|---|
+| OpenWrt 25.12, Full / Lite / Resources | Repository root, **1.6.8-r2** | Signed APK; separate x86_64 and aarch64_cortex-a53 archives | Experimental; existing lab packages, not newly accepted on every physical router |
+| ZLT X28 vendor OpenWrt 23.05.5, kernel 4.19.205 | [ports/x28-23.05](ports/x28-23.05), **1.6.7-8** | IPK, aarch64_generic | Installed payload previously verified on X28; end-to-end network acceptance remains open |
 
-| Package | LuCI menu | Features |
-| --- | --- | --- |
-| `luci-app-dvram-cleaner` | Services → Dvram Cleaner | Compact RAM and swap overview, three manual cache-reclaim modes, and zram controls for devices with `zram-swap` |
-| `luci-app-dvram-cleaner-lite` | Services → Dvram Cleaner Lite | RAM and swap counters with manual cache reclaim |
-| `luci-app-dvram-resources` | Services → Dvram Resources | On-demand resource counters and a separate read for filesystem capacity |
+Download packages and checksums from [Releases](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases). Check the actual firmware, architecture and package manager before choosing a build. Full and Lite are alternatives. Resources is optional in the 25.12 track. The X28 track currently publishes Full and a separate, optional zram service adapter; it does not publish X28 Lite/Resources IPKs.
 
-Each entry appears when its APK is installed and the LuCI session has access to it. On Vantage mobile, open **Services** in the bottom bar. The direct Full path is `/cgi-bin/luci/admin/services/dvram-cleaner`. Older bookmarks under `/cgi-bin/luci/admin/status/` continue to work.
+## Interface and behavior
 
-[GitHub release](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.4.10) · [Screenshots](docs/SCREENSHOTS.fa.md)
+- **Services → Dvram Cleaner**: memory/swap overview, detailed Memory and Cache panels, confirmed manual reclaim and zram settings/actions.
+- **Services → Dvram Cleaner Lite**: smaller RAM/swap and manual-reclaim interface, in the APK track.
+- **Services → Dvram Resources**: explicit resource and filesystem-capacity reads, in the APK track.
+- Manual operations use locking, cooldown and available pressure/traffic guards. Missing optional sensors are not a guarantee of safe latency.
+- The X28 Overview reads only meminfo; full VM counters remain available on demand. Saving confirmed settings avoids unnecessary follow-up reads.
+- Reclaiming clean cache can require later reads and increase I/O. Free RAM alone is not a measure of network quality. Reclaim and zram Compact are not scheduled automatically.
 
-## Install on OpenWrt 25.12
+## Changes since the previous public source
 
-Extract the release archive and transfer the files to `/tmp/dvram-cleaner` on the device so the complete checksum list can be checked. Root access and LuCI's standard package dependencies are required. The 1.4.10 release uses a new signing key, included in the archive as `dvram-cleaner-release.pem`.
+The [changelog](CHANGELOG.md) covers the UI revisions, minification, C/ucode hybrid readers, bounded resource parsing, native Compact guards, lazy zram details and overflow checks through 1.6.8-r2. The X28 port adds shared service guards, reduced Overview work and a write-result fix for its older ucode implementation. See [X28 release notes](ports/x28-23.05/RELEASE.fa.md).
+
+The historical screenshots under docs/screenshots show older releases and are not an acceptance preview of these builds.
+
+## Installation and building
+
+- [OpenWrt 25.12 installation, APK signature verification and development lab](docs/OPENWRT-25.12.md)
+- [X28 IPK installation, source and build prerequisites](ports/x28-23.05/README.md)
+- [Publication validation and package manifest](docs/PUBLICATION-2026-12-26.md)
+
+The source archive includes both tracks. It does not contain signing private keys, modem credentials, router configuration backups or raw household packet captures. Generic APK builds require your own signing key and the documented SDK/minifier toolchain. X28 uses Clang and the AArch64 GNU linker; its build creates packages locally and does not connect to a router.
+
+## Network investigation: unresolved limits
+
+The [live X28 PktMon report](docs/X28-PKTMON-2026-12-26.fa.md) identifies an approximately 16 ms hw_nat accounting callback on CPU0, and a separate 603 ms late packet in the NIC/radio path. Moving IRQs, suppressing scans and relocating the timer did not establish all CPU/throughput/latency requirements, so those experiments were restored. They are **not shipped as fixes**.
+
+No zero-jitter, zero-loss or unchanged-throughput guarantee is made. A second client or wired control was unavailable. PktMon cannot independently distinguish the Windows adapter, RF conditions and vendor radio firmware for that remaining gap. [Lab tools](labs/windows-pktmon) are separate from the installed application.
+
+## Local checks
 
 ```sh
-cd /tmp/dvram-cleaner
-sha256sum -c SHA256SUMS || exit 1
-keys=$(mktemp -d /tmp/dvram-keys.XXXXXX)
-trap 'rm -rf "$keys"' EXIT
-cp /etc/apk/keys/* dvram-cleaner-release.pem "$keys/"
-apk --keys-dir "$keys" add ./luci-app-dvram-cleaner-1.4.10-r1.apk
+python3 tests/compact-fixture.py
+(cd ports/x28-23.05/source && python3 tests/compact-fixture.py && python3 tests/service-fixture.py)
+node ports/x28-23.05/test-ui.cjs
 ```
 
-Lite and Resources are independently installable. For Lite use `luci-app-dvram-cleaner-lite-1.4.10-r1.apk`. For Resources use `luci-app-dvram-resources-1.4.10-r1.apk`. The APK refreshes LuCI's RPC registrations on a running system. Reload the browser page to see the Services entries.
+These are isolated fixture tests; they are not live WAN or RF benchmarks. The CI workflow runs these checks without router credentials. Historical QEMU benchmark scripts require their own documented firmware/toolchain fixtures and should not be pointed at production devices.
 
-If the older translation package for the edition being upgraded is installed, remove it before installing the new app. Those packages depend on the exact older application version. APK removes their translation files and any packaged fonts. LuCI's global language is independent of this step.
-
-| Edition being upgraded | Older package to remove if present |
-| --- | --- |
-| Full | `luci-i18n-dvram-cleaner-fa` |
-| Lite | `luci-i18n-dvram-cleaner-lite-fa` |
-| Resources | `luci-i18n-dvram-resources-fa` |
-
-## Source archive
-
-The code is licensed under GPL-2.0-only. Create a buildable source archive with the command below.
-
-```sh
-sh tools/source-archive.sh /path/to/Dvram-Cleaner-source.tar.xz
-```
+GPL-2.0-only; see [COPYING](COPYING).

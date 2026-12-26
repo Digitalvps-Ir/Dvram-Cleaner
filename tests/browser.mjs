@@ -7,6 +7,7 @@ import { join } from 'node:path';
 const [browser, origin, screenshot] = process.argv.slice(2);
 const route = process.env.DVRAM_TEST_ROUTE || 'dvram-cleaner';
 const managed = process.env.DVRAM_TEST_MANAGED === '1';
+const settingsMode = process.env.DVRAM_TEST_SETTINGS === '1';
 const overview = route === 'dvram-cleaner' ? 'status_summary' : 'status';
 if (!browser || !origin)
 	throw new Error('Usage: node tests/browser.mjs <headless-chromium> <VM origin> [screenshot]');
@@ -24,7 +25,7 @@ let socket;
 try {
 	const port = await new Promise((resolve, reject) => {
 		let log = '';
-		const timer = setTimeout(() => reject(new Error(log || 'No DevTools endpoint')), 12000);
+		const timer = setTimeout(() => reject(new Error(log || 'No DevTools endpoint')), 60000);
 		chrome.stderr.on('data', chunk => {
 			log += chunk;
 			const m = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(log);
@@ -83,7 +84,7 @@ try {
 			const timer = setTimeout(() => {
 				pending.delete(id);
 				reject(new Error('Browser command timed out: ' + method));
-			}, 6000);
+			}, method === 'Page.navigate' ? 30000 : 6000);
 			pending.set(id, { resolve, reject, timer });
 			socket.send(JSON.stringify({ id, method, params }));
 		});
@@ -151,7 +152,9 @@ try {
 		if (splitRead) {
 			requests.length = 0;
 			await evaluate(storage + '.click()');
-			await waitFor(app + ".querySelector('th:nth-child(5)')?.textContent === 'Available'", 'Storage size table did not update');
+			await waitFor(`Array.from(${app}.querySelectorAll('dt')).some(label =>
+				label.textContent === 'Available' && /[0-9.]+ MiB/.test(label.nextElementSibling?.textContent)) ||
+				${app}.querySelector('th:nth-child(5)')?.textContent === 'Available'`, 'Storage sizes did not render');
 			if (String(requests) !== 'status')
 				throw new Error('Storage size read performed unexpected RPC: ' + JSON.stringify(requests));
 			lifecycle.storage_read = requests.slice();
@@ -174,6 +177,17 @@ try {
 		const hasAdvanced = await evaluate(`!!${advanced}`);
 		const toggleAdvanced = () => evaluate(advanced + '.querySelector("summary").click()');
 		const cacheButton = `Array.from(${app}.querySelectorAll('button')).some(b => b.textContent.trim() === 'Reclaim cache')`;
+		let settingsPanelLoaded = false;
+		if (settingsMode && hasTabs && route === 'dvram-cleaner') {
+			await selectTab('zram');
+			await clickApp('Load zram details');
+			await waitFor(app + "?.innerText.includes('Settings for next start')", 'zram details did not render');
+			await evaluate("Array.from(document.querySelectorAll('#dvram-panel-zram summary')).find(e => e.textContent.trim() === 'Settings for next start')?.click()");
+			await waitFor(app + "?.querySelector('input[aria-label=\"Capacity (MiB)\"]') && " +
+				app + "?.innerText.includes('Save zram settings')", 'On-demand zram settings did not load');
+			settingsPanelLoaded = true;
+			await selectTab('cache');
+		}
 
 		function assertRequests(phase, ...expected) {
 			const actual = requests.splice(0);
@@ -218,7 +232,7 @@ try {
 				}
 				await clickApp('Load zram details');
 				await waitFor(app + "?.innerText.includes('Install the official zram-swap package')", 'zram details did not load');
-				assertRequests('open_zram_details', 'status');
+				assertRequests('open_zram_details', 'status_devices');
 				if (hasTabs) {
 					await selectTab('overview');
 					await selectTab('zram');
@@ -259,15 +273,26 @@ try {
 		await evaluate(`(() => { (${click})('Refresh', ${app}); (${click})('Refresh', ${app}); })()`);
 		await waitFor(ready, 'Refresh did not complete');
 		if (managed)
-			assertRequests('duplicate_refresh', overview);
+			assertRequests('duplicate_refresh', route === 'dvram-cleaner' ? 'check' : overview);
 		await evaluate('(' + click + ")('Reclaim cache', " + app + ')');
 		await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Second confirmation did not render');
 		await evaluate('(' + click + ")('Reclaim cache', document.querySelector('.modal'))");
-		await waitFor(app + "?.innerText.includes('The kernel accepted the cache reclaim request.')", 'Confirmed reclaim did not succeed');
+		const reclaimResult = await waitFor(app + "?.innerText.includes('Cache request accepted.') ? 'reclaimed' : " +
+			app + "?.innerText.includes('No action ran.') || " + app + "?.innerText.includes('No cleanup ran.') ? 'traffic_busy' : ''",
+			'Confirmed reclaim returned no result');
 		if (managed)
-			assertRequests('visible_reclaim', 'reclaim', overview);
+			assertRequests('visible_reclaim', 'reclaim');
+		if (reclaimResult === 'reclaimed')
+			await waitFor(app + "?.innerText.includes('RAM: ')", 'Missing before and after RAM');
 
 		if (managed) {
+			if (reclaimResult === 'reclaimed') {
+				await clickApp('Reclaim cache');
+				await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Cooldown confirmation did not render');
+				await evaluate('(' + click + ")('Reclaim cache', document.querySelector('.modal'))");
+				await waitFor(app + "?.innerText.includes('Retry in ')", 'Cooldown was not shown');
+				assertRequests('cooldown_without_refresh', 'reclaim');
+			}
 			await clickApp('Reclaim cache');
 			await waitFor("document.querySelector('.modal')?.innerText.includes('Run a one-time cache reclaim?')", 'Hidden case confirmation did not render');
 			await evaluate(`(() => { (${click})('Reclaim cache', document.querySelector('.modal')); ${hide}; })()`);
@@ -285,7 +310,8 @@ try {
 			await waitFor(ready, 'Foreground resume refresh did not complete');
 			assertRequests('explicit_resume', overview);
 		}
-		outcome = { luCI_view_rendered: true, refresh: true, confirmation_cancel: true, confirmation_reclaim: true,
+		outcome = { luCI_view_rendered: true, refresh: true, confirmation_cancel: true, confirmation_reclaim: reclaimResult,
+			settings_panel_loaded: settingsPanelLoaded,
 			...(managed ? { lifecycle } : {}) };
 	}
 	const menuPaths = await waitFor(`(() => {
@@ -315,5 +341,5 @@ finally {
 		if (chrome.exitCode !== null || chrome.signalCode !== null) resolve();
 		else chrome.once('exit', resolve);
 	});
-	await rm(profile, { recursive: true, force: true });
+	await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

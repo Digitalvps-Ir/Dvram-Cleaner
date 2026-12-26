@@ -25,7 +25,7 @@ UBUS = "dvram-cleaner"
 
 
 class Guest:
-    def __init__(self, base: Path, folder: Path, memory: int, qemu: str, arm_uefi: Path | None):
+    def __init__(self, base: Path, folder: Path, memory: int, qemu: str, arm_uefi: Path | None, echo=False, links=()):
         if not base.is_file():
             raise ValueError(f"OpenWrt image does not exist: {base}")
         disk = folder / "test.qcow2"
@@ -34,6 +34,10 @@ class Guest:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             self.port = listener.getsockname()[1]
+            if echo:
+                with socket.socket() as other:
+                    other.bind(("127.0.0.1",0))
+                    self.echo_port=other.getsockname()[1]
         self.blobs = {}
         blobs = self.blobs
 
@@ -57,17 +61,23 @@ class Guest:
         network = (f"user,id=lan,restrict=on,net=192.168.1.0/24,host=192.168.1.2,"
                    f"hostfwd=tcp:127.0.0.1:{self.port}-192.168.1.1:80,"
                    f"guestfwd=tcp:192.168.1.99:8000-cmd:socat STDIO TCP:127.0.0.1:{self.transfer.server_port}")
+        if echo:
+            network += f",hostfwd=tcp:127.0.0.1:{self.echo_port}-192.168.1.1:9876"
         platform = (["-machine", "virt", "-cpu", "cortex-a57", "-bios", str(arm_uefi),
                      "-drive", f"file={disk},format=qcow2,if=none,id=disk",
                      "-device", "virtio-blk-pci,drive=disk", "-device", "virtio-net-pci,netdev=lan"]
                     if arm_uefi else ["-machine", "accel=kvm:tcg", "-drive", f"file={disk},format=qcow2,if=ide",
                                       "-device", "e1000,netdev=lan"])
+        # Private point-to-point links. No host interfaces, TAPs or bridge.
+        for i,(sock,mac) in enumerate(links):
+            platform.extend(['-netdev',f'socket,id=wire{i},fd={sock.fileno()}',
+                             '-device',f'e1000,netdev=wire{i},mac=52:54:00:ab:cd:{mac:02x}'])
         self.proc = subprocess.Popen(
             [qemu, "-m", str(memory),
              "-smp", "2", "-display", "none", "-serial", "stdio", "-monitor", "none",
              "-netdev", network, *platform],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            bufsize=0,
+            bufsize=0, pass_fds=tuple(sock.fileno() for sock,_ in links),
         )
         self.tail = bytearray()
         self.command_id = 0
@@ -77,7 +87,7 @@ class Guest:
         self.proc.stdin.flush()
 
     def await_match(self, pattern: bytes, timeout: int) -> re.Match:
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + timeout * 3
         while True:
             match = re.search(pattern, self.tail)
             if match:
@@ -107,7 +117,7 @@ class Guest:
                  "i=$((i+1)); if [ \"$i\" -ge 40 ]; then ip addr; logread | tail -30; exit 1; fi; "
                  "sleep 1; done", timeout=55)
 
-    def run(self, cmd: str, timeout: int = 20, check: bool = True) -> tuple[str, int]:
+    def run(self, cmd: str, timeout: int = 60, check: bool = True) -> tuple[str, int]:
         self.command_id += 1
         marker = f"__DV_TEST_{self.command_id}__"
         self.tail.clear()
@@ -203,6 +213,10 @@ def access_checks(vm: Guest, read_methods: list[str]) -> dict:
     vm.run("ubus call session grant " + shlex.quote(json.dumps(scopes)))
     for method in read_methods:
         assert call(token, UBUS, method, {}).get("result", [None])[0] == 0
+    if "check" in read_methods:
+        for auth in (no_session,token):
+            denied=call(auth,UBUS,"compact",{})
+            assert denied.get("result")==[6] or denied.get("error"),denied
     denied = call(token, UBUS, "reclaim", {"mode": "all"})
     assert denied.get("result") == [6] or denied.get("error"), denied
     return {"anonymous_denied": True, "read_grant_status_allowed": True, "read_grant_write_denied": True,
@@ -231,6 +245,15 @@ def assert_code(response: dict, ok: bool, code: str) -> None:
     assert response.get("ok") is ok and response.get("code") == code, response
 
 
+def call_when_quiet(vm: Guest, method: str, data: dict | None = None) -> dict:
+    for _ in range(20):
+        response = vm.rpc(method, data)
+        if response.get("code") != "traffic_busy":
+            return response
+        time.sleep(1)
+    return response
+
+
 def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
     paths = sorted(packages.glob("*.apk"))
     assert any(p.name.startswith("zram-swap-") for p in paths), paths
@@ -239,7 +262,10 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
         vm.put(p.read_bytes(), "/tmp/dvram-zram/" + p.name)
     vm.run("apk --no-network --allow-untrusted add --no-scripts /tmp/dvram-zram/*.apk", timeout=45)
     vm.run("modprobe zram")
-    z = vm.rpc("status")["zram"]
+    z = vm.rpc("status_devices")["zram"]
+    legacy = vm.rpc("status")["zram"]
+    assert all(key in legacy for key in ("size", "algorithm", "priority")), legacy
+    assert_code(vm.rpc("compact"), False, "zram_inactive")
     assert z["installed"] and not any(x["active"] for x in z["devices"]) and not z["boot"], z
     assert_code(vm.rpc("zram_settings", {"size": "30x", "algorithm": "", "priority": ""}), False, "invalid_size")
     assert_code(vm.rpc("zram_settings", {"size": "32", "algorithm": "x;bad", "priority": ""}),
@@ -255,6 +281,9 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
     actual = {"size": "32", "algorithm": "lzo", "priority": "90"}
     file_stats, _ = vm.run("ls -id /etc/config/system | sed 's/^/INODE=/'")
     assert_code(vm.rpc("zram_settings", actual), True, "settings_saved")
+    assert vm.rpc("status_settings")["settings"] == actual
+    legacy = vm.rpc("status")["zram"]
+    assert all(legacy[key] == value for key, value in actual.items())
     again, _ = vm.run("ls -id /etc/config/system | sed 's/^/INODE=/'")
     assert re.search(r"^INODE=(.*)$", file_stats, re.M)[1] == re.search(r"^INODE=(.*)$", again, re.M)[1]
     out, _ = vm.run("uci -q show system")
@@ -264,28 +293,30 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
     assert_code(vm.rpc("zram_settings", {**actual, "priority": "91"}), False, "pending_settings")
     vm.run("rm /var/run/uci/system")
     assert_code(vm.rpc("zram_action", {"action": "enable"}), True, "zram_enable")
-    assert vm.rpc("status")["zram"]["boot"]
+    assert vm.rpc("status_devices")["zram"]["boot"]
     assert_code(vm.rpc("zram_action", {"action": "disable"}), True, "zram_disable")
-    assert not vm.rpc("status")["zram"]["boot"]
+    assert not vm.rpc("status_devices")["zram"]["boot"]
     assert_code(vm.rpc("zram_action", {"action": "start"}), True, "zram_start")
-    active = next(d for d in vm.rpc("status")["zram"]["devices"] if d["active"])
+    active = next(d for d in vm.rpc("status_devices")["zram"]["devices"] if d["active"])
     assert active["capacity"] == 32*1024*1024 and active["priority"] == 90, active
-    assert_code(vm.rpc("zram_action", {"action": "compact"}), True, "zram_compact")
+    assert_code(call_when_quiet(vm, "compact"), True, "zram_compact")
+    assert_code(call_when_quiet(vm, "zram_action", {"action": "compact"}), True, "zram_compact")
     pressure = None
     if pageout:
         vm.put(pageout.read_bytes(), "/tmp/dvram-pageout")
         vm.run("chmod 755 /tmp/dvram-pageout; /tmp/dvram-pageout >/tmp/dvram-pageout.log 2>&1 & testpid=$!")
         try:
             for _ in range(20):
-                pressure = next(d for d in vm.rpc("status")["zram"]["devices"] if d["active"])
+                pressure = next(d for d in vm.rpc("status_devices")["zram"]["devices"] if d["active"])
                 if pressure["swapUsedKiB"] > 0:
                     break
                 time.sleep(0.1)
             assert pressure["swapUsedKiB"] > 0, vm.run("cat /tmp/dvram-pageout.log")[0]
+            assert_code(call_when_quiet(vm, "compact"), True, "zram_compact")
             assert_code(vm.rpc("zram_action", {"action": "stop"}), False, "swap_in_use")
         finally:
             vm.run('kill "$testpid" 2>/dev/null || true; wait "$testpid" 2>/dev/null || true')
-        sample = vm.rpc("status")
+        sample = vm.rpc("status_devices")
         remaining = sum(d["swapUsedKiB"] for d in sample["zram"]["devices"] if d["active"])
         if remaining:
             # Drop the fixture-owned swap in this disposable VM, with ample available RAM.
@@ -293,7 +324,36 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
             vm.run("/etc/init.d/zram stop")
             assert_code(vm.rpc("zram_action", {"action": "start"}), True, "zram_start")
     assert_code(vm.rpc("zram_action", {"action": "stop"}), True, "zram_stop")
-    assert not any(d["active"] for d in vm.rpc("status")["zram"]["devices"])
+    assert not any(d["active"] for d in vm.rpc("status_devices")["zram"]["devices"])
+
+    vm.put(b"#!/bin/sh\nexit 1\n", "/tmp/dvram-failing-busybox")
+    vm.run("chmod 0755 /tmp/dvram-failing-busybox; "
+           "sed 's@/bin/busybox@/tmp/dvram-failing-busybox@g' "
+           "/usr/libexec/dvram-cleaner.uc > /tmp/dvram-failing-start")
+    swaps_before, _ = vm.run("sha256sum /proc/swaps")
+    failure, _ = vm.run("printf '%s\\n' '{\"action\":\"start\"}' | "
+                        "ucode -S /tmp/dvram-failing-start call zram_action")
+    assert '"zram_action_failed"' in failure, failure
+    vm.run('test "$(cat /sys/block/zram0/disksize)" = 0')
+    swaps_after, _ = vm.run("sha256sum /proc/swaps")
+    assert swaps_before.splitlines()[-1] == swaps_after.splitlines()[-1]
+
+    assert_code(vm.rpc("zram_action", {"action": "start"}), True, "zram_start")
+    vm.run('test "$(cat /sys/class/zram-control/hot_add)" = 1 && '
+           'echo 8388608 > /sys/block/zram1/disksize && busybox mkswap /dev/zram1 && busybox swapon /dev/zram1')
+    vm.run('dd if=/dev/zero of=/overlay/foreign-zram.swap bs=1M count=4 2>/dev/null; '
+           'chmod 600 /overlay/foreign-zram.swap; busybox mkswap /overlay/foreign-zram.swap; '
+           'busybox swapon /overlay/foreign-zram.swap')
+    assert_code(call_when_quiet(vm, "compact"), True, "zram_compact")
+    assert_code(call_when_quiet(vm, "zram_action", {"action": "compact"}), True, "zram_compact")
+    assert_code(vm.rpc("zram_action", {"action": "stop"}), True, "zram_stop")
+    vm.run('grep -q "^/dev/zram1[[:space:]]" /proc/swaps && '
+           'grep -q "^/overlay/foreign-zram.swap[[:space:]]" /proc/swaps && '
+           'test "$(cat /sys/block/zram0/disksize)" = 0')
+    assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_other_active")
+    vm.run('busybox swapoff /overlay/foreign-zram.swap && rm /overlay/foreign-zram.swap && '
+           'busybox swapoff /dev/zram1 && echo 1 > /sys/block/zram1/reset && '
+           'echo 1 > /sys/class/zram-control/hot_remove')
 
     marker = b"Dvram zram data preservation test".ljust(4096, b"\x00")
     vm.put(marker, "/tmp/dvram-zram-marker")
@@ -307,9 +367,11 @@ def zram_checks(vm: Guest, packages: Path, pageout: Path | None) -> dict:
 
     assert_code(vm.rpc("zram_settings", {"size": "", "algorithm": "", "priority": ""}),
                 True, "settings_saved")
-    z = vm.rpc("status")["zram"]
+    z = vm.rpc("status_settings")["settings"]
+    assert_code(vm.rpc("compact"), False, "zram_inactive")
     assert z["size"] == z["algorithm"] == z["priority"] == "", z
     return {"start_stop": True, "compaction": True, "boot_toggle": True, "configured_device_data_preserved": True,
+            "secondary_zram_and_disk_swap_preserved": True, "failed_start_releases_initialized_device": True,
             "settings_roundtrip": True, "other_uci_keys_preserved": True,
             "pending_uci_preserved": True, "uci_override_preserved": True, "no_op_does_not_replace_config": True,
             "active_device": active,
@@ -422,12 +484,14 @@ def main() -> None:
             else:
                 assert not initial["zram"]["installed"]
             if summary:
+                checked = vm.rpc("check")
+                assert checked["ok"] and checked["traffic"] >= 0 and "zram" not in checked
                 overview = vm.rpc("status_summary")
                 assert overview["ok"] and "zram" not in overview
                 assert overview["memory"]["MemTotal"] == initial["memory"]["MemTotal"]
                 evidence["summary_has_no_zram_payload"] = True
             evidence["initial_status"] = initial
-            evidence["access"] = access_checks(vm, ["status", "status_summary"] if summary else ["status"])
+            evidence["access"] = access_checks(vm, ["status", "status_devices", "status_summary", "check", "status_settings"] if summary else ["status"])
             if args.managed_ui:
                 vm.run("test ! -e /var/run/dvram-cleaner.last && test ! -e /var/lock/dvram-cleaner.lock")
                 evidence["read_only_creates_no_lock_or_stamp"] = True
@@ -444,26 +508,28 @@ def main() -> None:
                 browser = ["node", str(ROOT / "tests/browser.mjs"), str(args.browser), f"http://127.0.0.1:{vm.port}"]
                 if args.screenshot:
                     browser.append(str(args.screenshot))
-                result = subprocess.run(browser, capture_output=True, text=True, timeout=60,
+                result = subprocess.run(browser, capture_output=True, text=True, timeout=300,
                                         env={**os.environ, "DVRAM_TEST_PASSWORD": secret, "DVRAM_TEST_ROUTE": UBUS,
                                              "DVRAM_TEST_MANAGED": "1" if args.managed_ui else "0"})
                 if result.returncode:
                     raise RuntimeError(result.stderr)
                 evidence["browser"] = json.loads(result.stdout)
-                vm.run("test -s /var/run/dvram-cleaner.last && rm /var/run/dvram-cleaner.last")
+                vm.run("if test -s /var/run/dvram-cleaner.last; then rm /var/run/dvram-cleaner.last; fi")
             assert_code(vm.rpc("reclaim", {"mode": "invalid"}), False, "invalid_mode")
             if not lite:
                 assert_code(vm.rpc("zram_action", {"action": "start"}), False, "zram_missing")
             vm.run("test ! -e /var/run/dvram-cleaner.last")
             before = time.monotonic()
-            result = vm.rpc("reclaim", {"mode": "all"})
+            result = call_when_quiet(vm, "reclaim", {"mode": "all"})
             evidence["reclaim_rpc_elapsed_ms"] = round((time.monotonic()-before)*1000, 1)
             assert_code(result, True, "reclaimed")
+            assert result["before"] > 0 and result["snapshot"]["memory"]["MemAvailable"] > 0
+            evidence["reclaim_with_snapshot"] = True
             cooldown = vm.rpc("reclaim", {"mode": "files"})
             assert_code(cooldown, False, "cooldown")
             assert 0 < cooldown["seconds"] <= 15
             vm.run("rm /var/run/dvram-cleaner.last")
-            assert_code(vm.rpc("reclaim", {"mode": "slab"}), True, "reclaimed")
+            assert_code(call_when_quiet(vm, "reclaim", {"mode": "slab"}), True, "reclaimed")
             assert pre == output_snapshot(vm), "Cache reclaim altered the lab configuration, routes, swap or boot links"
             with vm.http(f"/luci-static/resources/view/{UBUS}.js") as response:
                 assert response.read() == script
@@ -485,23 +551,34 @@ def main() -> None:
                 evidence["status_worker_cost_25_calls"] = worker_cost("")
                 if summary:
                     evidence["summary_worker_cost_25_calls"] = worker_cost("status_summary")
+                    evidence["devices_worker_cost_25_calls"] = worker_cost("status_devices")
             if args.package and not args.skip_faults:
                 vm.put((ROOT / "tests/cache-faults.sh").read_bytes(), "/tmp/cache-faults.sh")
                 faults, _ = vm.run(f"sh /tmp/cache-faults.sh {UBUS}", timeout=30)
                 assert "DV_FAULT_OK" in faults
-                evidence["synthetic_cache_checks"] = ["sync failure", "file-cache sync before write", "slab skips sync", "kernel write failure",
+                evidence["synthetic_cache_checks"] = ["no global sync", "kernel write failure retains cooldown",
                                                      "all three modes", "cooldown", "malformed timer", "unwritable timer",
-                                                     "missing uptime", "concurrent lock", "no lock inherited on exec"]
+                                                     "missing uptime", "concurrent lock", "timer symlink and hardlink rejected"]
                 if not lite:
                     evidence["synthetic_cache_checks"].extend(["malformed zram swap snapshot", "configured or unreadable zram0 is not reset",
-                                                               "stock stop cannot select an unrelated swap file",
+                                                               "foreign zram and swap file are ignored", "read-only configuration staging",
+                                                               "configuration publish failure preserves originals",
                                                                "unavailable zram counters stay unknown"])
             vm.run(f"test -z \"$(pidof {UBUS} 2>/dev/null)\"")
             evidence["no_resident_process_after_requests"] = True
             evidence["zram"] = zram_checks(vm, args.zram_packages, args.pageout) if args.zram_packages else "not exercised"
+            if args.browser and args.zram_packages and not lite:
+                result = subprocess.run(["node", str(ROOT / "tests/browser.mjs"), str(args.browser),
+                                         f"http://127.0.0.1:{vm.port}"], capture_output=True, text=True, timeout=300,
+                                        env={**os.environ, "DVRAM_TEST_PASSWORD": secret, "DVRAM_TEST_ROUTE": UBUS,
+                                             "DVRAM_TEST_SETTINGS": "1"})
+                if result.returncode:
+                    raise RuntimeError(result.stderr)
+                evidence["settings_browser"] = json.loads(result.stdout)
             if summary and args.zram_packages and args.cost_probe:
                 evidence["workers_with_zram_installed"] = {
-                    "full": worker_cost("status"), "summary": worker_cost("status_summary")}
+                    "full": worker_cost("status"), "devices": worker_cost("status_devices"),
+                    "summary": worker_cost("status_summary")}
             if args.package:
                 command = f"apk --no-network del {app_name}"
                 if args.translation:

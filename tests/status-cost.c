@@ -2,6 +2,8 @@
 /* Measure the status worker and its children inside the disposable VM. */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <sched.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/resource.h>
@@ -21,7 +23,7 @@ int main(int argc, char **argv)
 	long long cpu = 0;
 	long maxrss = 0;
 
-	if (argc < 2 || argc > 3 || clock_gettime(CLOCK_MONOTONIC, &start))
+	if (argc < 2 || argc > 4 || clock_gettime(CLOCK_MONOTONIC, &start))
 		return 1;
 
 	for (int i = 0; i < calls; i++) {
@@ -31,13 +33,18 @@ int main(int argc, char **argv)
 		if (child < 0)
 			return 2;
 		if (child == 0) {
-			int null = open("/dev/null", O_RDWR);
+			if(argc==4){
+                int mode=atoi(argv[3]);
+                if(mode==10){if(nice(10)<0)_exit(6);}
+                else if(sched_setscheduler(0,mode,&(struct sched_param){0}))_exit(6);
+            }
+            int null = open("/dev/null", O_RDWR);
 			if (null < 0 || dup2(null, STDIN_FILENO) < 0 ||
 			    dup2(null, STDOUT_FILENO) < 0 || dup2(null, STDERR_FILENO) < 0)
 				_exit(3);
 			if (null > STDERR_FILENO)
 				close(null);
-			execl(argv[1], argv[1], "call", argc == 3 ? argv[2] : "status", (char *)NULL);
+			execl(argv[1], argv[1], "call", argc >= 3 ? argv[2] : "status", (char *)NULL);
 			_exit(4);
 		}
 		pid_t done;

@@ -1,0 +1,2 @@
+PASS: Cache messages, draft restoration after repaint/tab, failed-save retention, successful-save reset
+PASS: lightweight overview, lazy Memory counters, no redundant reads after confirmed settings/boot writes, partial failures still refresh

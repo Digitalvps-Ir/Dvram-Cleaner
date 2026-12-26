@@ -1,7 +1,7 @@
 #!/usr/bin/ucode -S
 // SPDX-License-Identifier: GPL-2.0-only
 
-import * as fs from 'fs';
+const fs = require('fs');
 
 function fields(text) {
 	return split(trim(text ?? ''), /\s+/);
@@ -9,17 +9,29 @@ function fields(text) {
 
 function mounts() {
 	const result = {};
-	for (let line in split(fs.readfile('/proc/self/mountinfo', 32768) ?? '', '\n')) {
+	const paths = { '/': 1, '/overlay': 1, '/tmp': 1, '/rom': 1 };
+	const file = fs.open('/proc/self/mountinfo', 'r');
+	if (!file)
+		return null;
+	let line, bytes = 0;
+	while ((line = file.read('line'))) {
+		bytes += length(line);
+		if (bytes > 32768)
+			break;
+		const left = split(line, ' ', 7);
+		const path = left[4];
+		if (!paths[path])
+			continue;
 		const separator = index(line, ' - ');
 		if (separator < 0)
 			continue;
-		const left = split(substr(line, 0, separator), ' ');
-		const path = left[4];
-		if (index(['/', '/overlay', '/tmp', '/rom'], path) < 0)
-			continue;
-		result[path] = { path, device: left[2], type: split(substr(line, separator + 3), ' ')[0],
-			readonly: index(split(left[5] ?? '', ','), 'ro') >= 0 };
+		const right = split(trim(substr(line, separator + 3)), ' ', 3);
+		result[path] = { path, device: left[2], type: right[0],
+			readonly: index(split(left[5] + ',' + (right[2] ?? ''), ','), 'ro') >= 0 };
 	}
+	file.close();
+	if (!bytes || bytes > 32768)
+		return null;
 	return result;
 }
 
@@ -63,7 +75,7 @@ function pressure(path) {
 }
 
 function io(volume) {
-	if (!match(volume?.device, /^[0-9]+:[0-9]+$/))
+	if (!match(volume?.device, /^[1-9][0-9]*:[0-9]+$/))
 		return null;
 	const stat = fields(fs.readfile('/sys/dev/block/' + volume.device + '/stat', 512));
 	if (!match(stat[2], /^[0-9]+$/) || !match(stat[6], /^[0-9]+$/))
@@ -73,6 +85,8 @@ function io(volume) {
 
 function status(withSizes) {
 	const available = mounts();
+	if (!available)
+		return { ok: false, code: 'mount_snapshot_unavailable' };
 	const writable = available['/overlay'] ?? available['/'];
 	const targets = { writable, temporary: available['/tmp'], firmware: available['/rom'] };
 	const info = withSizes ? sizes(targets) : {};
@@ -82,7 +96,7 @@ function status(withSizes) {
 		if (mount)
 			volumes[role] = { path: mount.path, type: mount.type, readonly: mount.readonly, ...(info[mount.path] ?? {}) };
 	}
-	const ram = match(fs.readfile('/proc/meminfo', 4096), /\nMemAvailable:\s+([0-9]+)/)?.[1];
+	const ram = match(fs.readfile('/proc/meminfo', 512), /\nMemAvailable:\s+([0-9]+)/)?.[1];
 	return { ok: length(keys(volumes)) > 0, volumes, io: io(writable),
 		memoryAvailableKiB: ram == null ? null : int(ram),
 		memoryPressure: pressure('/proc/pressure/memory'), ioPressure: pressure('/proc/pressure/io') };

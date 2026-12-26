@@ -41,7 +41,7 @@ def main():
         parser.add_argument('--' + name, type=Path, required=name not in ('zram-packages', 'output'))
     parser.add_argument('--edition', choices=('full', 'lite', 'resources'), default='full')
     for label in ('baseline', 'candidate'):
-        parser.add_argument(f'--{label}-method', choices=('status', 'status_summary', 'status_quick'), default='status')
+        parser.add_argument(f'--{label}-method', choices=('status', 'status_devices', 'status_summary', 'status_quick'), default='status')
     args = parser.parse_args()
     worker = {'full': 'dvram-cleaner', 'lite': 'dvram-cleaner-lite', 'resources': 'dvram-resources'}[args.edition]
     methods = {'baseline': args.baseline_method, 'candidate': args.candidate_method}
@@ -75,6 +75,9 @@ def main():
                         vm.put(path.read_bytes(), '/tmp/zram/' + path.name)
                     vm.run('apk --no-network --allow-untrusted add --no-scripts /tmp/zram/*.apk && modprobe zram',
                            timeout=45)
+                    if args.edition == 'full' and 'status_devices' in methods.values():
+                        assert vm.rpc('zram_settings', {'size': '32', 'priority': '90', 'algorithm': 'lzo'})['ok']
+                        assert vm.rpc('zram_action', {'action': 'start'})['ok']
                     evidence['with_zram'] = measure(vm, methods)
             finally:
                 vm.close()

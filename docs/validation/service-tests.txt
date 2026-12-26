@@ -1,0 +1,4 @@
+start adapter routing and exit status passed
+stop adapter routing and exit status passed
+compact adapter routing and exit status passed
+status adapter routing and exit status passed

@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-26",
+  "artifacts": [
+    {
+      "track": "OpenWrt 25.12 experimental",
+      "file": "Dvram-Cleaner-1.6.8-r2-aarch64_cortex-a53.zip",
+      "bytes": 32051,
+      "sha256": "335645f889aed4aa2b0e6d4d44f592fc233b0272913702acc9679b77a3f591e0",
+      "packages": [
+        {
+          "file": "luci-app-dvram-cleaner-1.6.8-r2.apk",
+          "sha256": "ec67c0fc2c52d37e05ba2e89e5c7820cf31bb96c42171e0e17ba52bf42711e42",
+          "bytes": 18018
+        },
+        {
+          "file": "luci-app-dvram-cleaner-lite-1.6.8-r2.apk",
+          "sha256": "1c2b0a28bbb3378dda1db34254fcb96f0971097b9d84e6ddefcb1c976fa11904",
+          "bytes": 6619
+        },
+        {
+          "file": "luci-app-dvram-resources-1.6.8-r2.apk",
+          "sha256": "ed6b8c1ddc66a9f2efb3961df179c99d316f8c7a97b8c9bef9c6e267ec7d194f",
+          "bytes": 6103
+        },
+        {
+          "file": "dvram-cleaner-release.pem",
+          "sha256": "1818b0a48da5b1f63e2fef25109b5c956ad8ec60d53c43b1c670d69b0303ec47",
+          "bytes": 451
+        }
+      ]
+    },
+    {
+      "track": "OpenWrt 25.12 experimental",
+      "file": "Dvram-Cleaner-1.6.8-r2-x86_64.zip",
+      "bytes": 32150,
+      "sha256": "684af75ef10fa9d8f6a9d350dc513dd585d659065aa122c60f40b187c1b7281f",
+      "packages": [
+        {
+          "file": "luci-app-dvram-cleaner-1.6.8-r2.apk",
+          "sha256": "1334ac2b2768fd315544ecde2b3496fa19903f62ea36e990a5faa27ed16d5599",
+          "bytes": 18289
+        },
+        {
+          "file": "luci-app-dvram-cleaner-lite-1.6.8-r2.apk",
+          "sha256": "1023d4041f09156af3a0ddc9c494cd26c276c2893909e16645896035df7fc804",
+          "bytes": 6573
+        },
+        {
+          "file": "luci-app-dvram-resources-1.6.8-r2.apk",
+          "sha256": "b53458306b91576f063cc3802af3e30874373df81bba911868cc81648839ae24",
+          "bytes": 5978
+        },
+        {
+          "file": "dvram-cleaner-release.pem",
+          "sha256": "1818b0a48da5b1f63e2fef25109b5c956ad8ec60d53c43b1c670d69b0303ec47",
+          "bytes": 451
+        }
+      ]
+    },
+    {
+      "track": "X28 23.05",
+      "file": "luci-app-dvram-cleaner_1.6.7-8_aarch64_generic.ipk",
+      "bytes": 20031,
+      "sha256": "68ccaaf2c1ae52ab1f65a4afa16e774c12a528d0373b3e4fa30941a0af546b3b",
+      "wsl_rebuild_payload_identical": true
+    },
+    {
+      "track": "X28 23.05",
+      "file": "zram-swap-x28_32-2_all.ipk",
+      "bytes": 989,
+      "sha256": "f72ebf7a5f80ea7d14bd45cd5ca6a03346acb761e23002a728786f4d6f4fe764",
+      "wsl_rebuild_payload_identical": true
+    }
+  ],
+  "note": "No new physical-router test in this publication turn. Generic artifacts are preserved experimental builds. X28 rebuild compared by unpacked payload; original IPKs are published."
+}

@@ -1,0 +1,24 @@
+name: Validate sources
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Native compact guards in a private filesystem
+        run: python3 tests/compact-fixture.py
+      - name: X28 native guards and service adapter fixtures
+        working-directory: ports/x28-23.05/source
+        run: |
+          python3 tests/compact-fixture.py
+          python3 tests/service-fixture.py
+      - name: X28 UI request and draft regression checks
+        run: node ports/x28-23.05/test-ui.cjs

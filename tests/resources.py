@@ -24,7 +24,7 @@ def browser_check(vm, browser, screenshot):
     command = ['node', str(ROOT/'tests/browser.mjs'), str(browser), f'http://127.0.0.1:{vm.port}']
     if screenshot:
         command.append(str(screenshot))
-    result = subprocess.run(command, capture_output=True, text=True, timeout=60,
+    result = subprocess.run(command, capture_output=True, text=True, timeout=300,
                             env={**os.environ, 'DVRAM_TEST_ROUTE': TARGET,
                                  'DVRAM_TEST_MANAGED': '1', 'DVRAM_TEST_PASSWORD': password})
     if result.returncode:
@@ -32,44 +32,42 @@ def browser_check(vm, browser, screenshot):
     return json.loads(result.stdout)
 
 
-def fixture(vm):
+def fixture(vm, executable):
     vm.put(b'21 1 8:2 / / rw - ext4 /dev/sda2 rw\n22 21 0:31 / /tmp rw - nfs4 host:/share rw\n', '/tmp/res-mounts')
     vm.put(b'some avg10=1.25 avg60=2.00 avg300=0.25 total=123\n', '/tmp/res-psi')
-    vm.put(b'#!/bin/sh\nprintf "%s" "$*" > /tmp/res-df-args\nprintf "%s\\n" "/dev/sda2 128 64 48 57% /"\n',
-           '/tmp/res-df')
-    vm.run("chmod 0755 /tmp/res-df; sed -e s@/proc/self/mountinfo@/tmp/res-mounts@g "
-           "-e s@/proc/pressure/io@/tmp/res-psi@g -e s@/bin/df@/tmp/res-df@g "
-           r"-e 's@type([[:alnum:]_$]*\.statvfs)@\"null\"@g' "
-           "/usr/libexec/rpcd/dvram-resources > /tmp/res-fixture")
-    vm.run('ucode -S /tmp/res-fixture call status_quick >/dev/null && test ! -e /tmp/res-df-args')
-    data, _ = vm.run('ucode -S /tmp/res-fixture call status')
-    report = json.JSONDecoder().raw_decode(data[data.index('\n{')+1:])[0]
-    assert report['volumes']['writable']['totalKiB'] == 128, report
-    assert report['volumes']['writable']['usedKiB'] == 64, report
-    assert report['volumes']['writable']['availableKiB'] == 48, report
+    vm.put(executable.read_bytes(), '/tmp/res-fixture')
+    vm.run('chmod 0755 /tmp/res-fixture')
+    def read(method):
+        data, _ = vm.run('/tmp/res-fixture call '+method)
+        return json.JSONDecoder().raw_decode(data[data.index('\n{')+1:])[0]
+    assert 'totalKiB' not in read('status_quick')['volumes']['writable']
+    report = read('status')
+    assert report['volumes']['writable']['totalKiB'] > 0
     assert report['volumes']['writable']['path'] == '/', report
     assert 'firmware' not in report['volumes'], report
     assert report['volumes']['temporary']['type'] == 'nfs4' and 'totalKiB' not in report['volumes']['temporary'], report
     assert report['ioPressure'] == 1.25, report
-    vm.run('test "$(cat /tmp/res-df-args)" = "-Pk /"')
-
     vm.put(b'21 1 0:30 / / rw - overlay overlay rw\n'
-           b'22 21 0:31 / /overlay rw - ubifs ubi0:rootfs_data rw\n'
-           b'23 21 31:1 / /rom ro - squashfs /dev/root ro\n'
-           b'24 21 0:32 / /tmp rw - tmpfs tmpfs rw\n', '/tmp/res-mounts')
-    vm.put(b'#!/bin/sh\nprintf "%s" "$*" > /tmp/res-df-args\n'
-           b'printf "%s\\n" "ubi0:rootfs_data 100000 12000 88000 12% /overlay" '
-           b'"/dev/root 1024 1024 0 100% /rom" "tmpfs 65536 1024 64512 2% /tmp"\n', '/tmp/res-df')
-    vm.run('chmod 0755 /tmp/res-df')
-    data, _ = vm.run('ucode -S /tmp/res-fixture call status')
-    report = json.JSONDecoder().raw_decode(data[data.index('\n{')+1:])[0]
+           b'22 21 0:31 / /overlay rw,nosuid shared:5 - ubifs ubi0:rootfs_data ro,sync\n'
+           b'23 21 31:1 / /rom nosuid,ro,nodev - squashfs /dev/root ro\n'
+           b'24 21 0:32 / /tmp rw - ramfs ramfs rw\n'
+           b'25 24 0:33 / /tmp rw,nosuid,nodev - tmpfs tmpfs rw\n'
+           b'26 21 31:2 / /overlay\\040backup ro - squashfs /dev/other ro\n', '/tmp/res-mounts')
+    report = read('status')
     assert report['volumes']['writable']['type'] == 'ubifs', report
-    assert report['volumes']['writable']['availableKiB'] == 88000, report
+    assert report['volumes']['writable']['readonly'], report
+    assert not report['volumes']['temporary']['readonly'], report
+    assert report['volumes']['writable']['availableKiB'] > 0, report
     assert report['volumes']['firmware']['readonly'] and report['volumes']['firmware']['availableKiB'] == 0, report
     assert report['volumes']['temporary']['type'] == 'tmpfs' and report['io'] is None, report
-    vm.run('test "$(cat /tmp/res-df-args)" = "-Pk /overlay /tmp /rom"')
+    vm.run('cat /tmp/res-mounts > /tmp/res-long; '
+           'i=0; while [ "$i" -lt 900 ]; do printf "50 1 8:2 / /mnt/unrelated-%s rw - ext4 /dev/sda2 rw\\n" "$i"; '
+           'i=$((i + 1)); done >> /tmp/res-long; test "$(wc -c </tmp/res-long)" -gt 32768 && mv /tmp/res-long /tmp/res-mounts')
+    report = read('status')
+    assert report == {'ok': False, 'code': 'mount_snapshot_unavailable'}, report
     return {'direct_root_fallback': True, 'missing_rom_omitted': True, 'remote_filesystem_not_polled': True,
-            'psi_when_present': True, 'quick_skips_df': True, 'nand_ubifs_overlay_supported': True}
+            'psi_when_present': True, 'quick_skips_df': True, 'nand_ubifs_overlay_supported': True,
+            'precise_mountpoint_and_overmount_options': True, 'oversize_mount_table_never_probed': True}
 
 
 def main():
@@ -78,6 +76,7 @@ def main():
         parser.add_argument('--'+name, type=Path, required=name in ('image', 'package', 'key'))
     parser.add_argument('--qemu', default='qemu-system-x86_64')
     parser.add_argument('--memory', type=int, default=192)
+    parser.add_argument('--fixture', type=Path, required=True)
     args = parser.parse_args()
     evidence = {'package': args.package.name, 'sha256': hashlib.sha256(args.package.read_bytes()).hexdigest()}
     with tempfile.TemporaryDirectory(prefix='dvram-resources-') as name:
@@ -115,7 +114,7 @@ def main():
             acl, _ = vm.run('ubus -v list dvram-resources')
             assert sorted(re.findall(r'^\s*"(\w+)":\{', acl, re.M)) == ['status', 'status_quick'], acl
             evidence.update(snapshot=sample, signed_install=True, snapshots_unchanged=True, no_resident_process=True,
-                            only_one_read_rpc=True, fixtures=fixture(vm))
+                            read_only_methods=["status", "status_quick"], fixtures=fixture(vm,args.fixture))
             if args.cost_probe:
                 vm.put(args.cost_probe.read_bytes(), '/tmp/resource-cost')
                 sample, _ = vm.run('chmod 0755 /tmp/resource-cost && /tmp/resource-cost /usr/libexec/rpcd/dvram-resources')

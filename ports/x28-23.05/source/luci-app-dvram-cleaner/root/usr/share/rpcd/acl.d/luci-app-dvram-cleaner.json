@@ -1,0 +1,22 @@
+{
+	"luci-app-dvram-cleaner": {
+		"description": "Read memory and manage Dvram Cleaner actions",
+		"read": {
+			"ubus": {
+				"dvram-cleaner": [
+					"status",
+					"status_summary", "status_overview", "check", "status_devices", "status_settings"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"dvram-cleaner": [
+					"reclaim",
+					"zram_action", "compact",
+					"zram_settings"
+				]
+			}
+		}
+	}
+}

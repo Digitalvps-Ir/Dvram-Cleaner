@@ -1,3 +1,9 @@
 /docs/screenshots export-ignore
-/README.fa.md export-ignore
-/docs/*.fa.md export-ignore
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.js text eol=lf
+*.cjs text eol=lf
+*.css text eol=lf

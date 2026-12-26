@@ -1,0 +1,59 @@
+{
+  "scope": "Four-round post-install descriptive smoke; formal r7 interval evidence remains separately labelled",
+  "complete": true,
+  "sent": 2240,
+  "kernel_pairs": 2240,
+  "client_timeouts": 7,
+  "client_timeouts_with_router_reply_metadata": 7,
+  "by_mode": {
+    "control": {
+      "kernel_p95_ms": 0.3248195500000001,
+      "kernel_p99_ms": 0.404502,
+      "kernel_max_ms": 1.517845,
+      "client_timeouts": 3,
+      "guard_code": null
+    },
+    "overview": {
+      "kernel_p95_ms": 0.30820000000000003,
+      "kernel_p99_ms": 0.40350219,
+      "kernel_max_ms": 7.299613,
+      "client_timeouts": 0,
+      "guard_code": null
+    },
+    "memory": {
+      "kernel_p95_ms": 0.33980450000000006,
+      "kernel_p99_ms": 0.41237726,
+      "kernel_max_ms": 0.897231,
+      "client_timeouts": 1,
+      "guard_code": null
+    },
+    "check": {
+      "kernel_p95_ms": 0.2996467,
+      "kernel_p99_ms": 0.42135122,
+      "kernel_max_ms": 13.943996,
+      "client_timeouts": 2,
+      "guard_code": null
+    },
+    "details": {
+      "kernel_p95_ms": 0.30320005,
+      "kernel_p99_ms": 0.38887400000000005,
+      "kernel_max_ms": 0.464923,
+      "client_timeouts": 0,
+      "guard_code": null
+    },
+    "reclaim_guard": {
+      "kernel_p95_ms": 0.2991847,
+      "kernel_p99_ms": 0.40703311000000003,
+      "kernel_max_ms": 0.420615,
+      "client_timeouts": 1,
+      "guard_code": "traffic_busy"
+    },
+    "compact_empty": {
+      "kernel_p95_ms": 0.33478825,
+      "kernel_p99_ms": 0.42022392000000003,
+      "kernel_max_ms": 0.52623,
+      "client_timeouts": 0,
+      "guard_code": "swap_empty"
+    }
+  }
+}

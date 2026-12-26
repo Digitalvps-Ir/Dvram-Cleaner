@@ -10,12 +10,30 @@ const dash = '—';
 const mib = value => Number.isFinite(value) ? (value / 1024).toFixed(2) + ' MiB' : dash;
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : dash;
 
-function table(headings, rows, numericFrom) {
-	const wide = headings.length > 2;
-	return E('table', { class: 'dvram-table dvram-data-table' + (wide ? ' dvram-wide-table' : '') }, [
-		E('tr', { class: 'tr table-titles' }, headings.map(v => E('th', { class: 'th', scope: 'col' }, v))),
-		...rows.map(row => E('tr', { class: 'tr' }, row.map((v, i) =>
-			E('td', { class: i >= numericFrom ? 'td dvram-number' : 'td', 'data-title': wide ? headings[i] : null }, v))))
+function metrics(rows, className = '') {
+	return E('dl', { class: ('dvram-metrics ' + className).trim() }, rows.map(([name, value]) => {
+		const text = String(value ?? dash);
+		return E('div', { class: 'dvram-stat' }, [
+			E('dt', {}, name), E('dd', { dir: /^[-\d]/.test(text) ? 'ltr' : 'auto' }, text)
+		]);
+	}));
+}
+
+function storageCard(label, mount, withSizes) {
+	const total = mount?.totalKiB;
+	const used = mount?.usedKiB;
+	const hasUsage = withSizes && Number.isFinite(total) && total > 0 && Number.isFinite(used);
+	const sizeMetrics = withSizes ? metrics([
+		['Total', mib(total)], ['Used', mib(used)], ['Available', mib(mount?.availableKiB)]
+	], 'dvram-storage-metrics') : null;
+	return E('article', { class: 'dvram-storage-item' }, [
+		E('header', { class: 'dvram-storage-heading' }, [
+			E('h4', {}, label),
+			...(mount?.readonly ? [E('span', { class: 'dvram-storage-badge' }, 'Read-only')] : [])
+		]),
+		E('p', { class: 'dvram-storage-path', dir: 'ltr' }, mount ? `${mount.path} · ${mount.type}` : dash),
+		...(hasUsage ? [E('meter', { 'aria-label': label + ' used', min: 0, max: total, value: Math.min(used, total) })] : []),
+		...(sizeMetrics ? [sizeMetrics] : [])
 	]);
 }
 
@@ -29,7 +47,10 @@ return view.extend({
 			document.head.append(E('link', { id: 'dvram-resources-style', rel: 'stylesheet',
 				href: L.resource('dvram-resources/layout.css') }));
 		}
-		const output = E('div', { 'aria-live': 'polite' });
+		const output = E('div', { class: 'dvram-results', 'aria-live': 'polite' }, E('div', { class: 'dvram-empty' }, [
+			E('strong', {}, 'No snapshot loaded'),
+			E('p', {}, 'Choose a read to load current resource statistics. Dvram does not poll in the background.')
+		]));
 		const read = button('Read resources', false);
 		const storageRead = button('Read storage sizes', true);
 		function button(label, withSizes) {
@@ -50,19 +71,17 @@ return view.extend({
 					['Writable storage', data.volumes.writable],
 					['Temporary files', data.volumes.temporary],
 					['Firmware', data.volumes.firmware]
-				].map(([label, mount]) => [label,
-					mount ? `${mount.path} · ${mount.type}${mount.readonly ? ' · ' + 'Read-only' : ''}` : dash,
-					...(withSizes ? [mib(mount?.totalKiB), mib(mount?.usedKiB), mib(mount?.availableKiB)] : [])]);
+				];
 				dom.content(output, [
 					E('section', { class: 'cbi-section dvram-card' }, [E('h3', {}, 'Storage'),
-						table(['Storage', 'Mount', ...(withSizes ? ['Total', 'Used', 'Available'] : [])], storage, 2)]),
-					E('section', { class: 'cbi-section dvram-card' }, [E('h3', {}, 'Resource counters'), table(['Metric', 'Value'], [
+						E('div', { class: 'dvram-storage-grid' }, storage.map(([label, mount]) => storageCard(label, mount, withSizes)))]),
+					E('section', { class: 'cbi-section dvram-card' }, [E('h3', {}, 'Resource counters'), metrics([
 						['Available RAM', mib(data.memoryAvailableKiB)],
 						['Memory stall time (10-second average)', percent(data.memoryPressure)],
 						['I/O stall time (10-second average)', percent(data.ioPressure)],
 						['Writable device read since boot', mib(data.io?.readKiB)],
 						['Writable device written since boot', mib(data.io?.writtenKiB)]
-					], 1)])
+					], 'dvram-resource-metrics')])
 				]);
 			}
 			catch {

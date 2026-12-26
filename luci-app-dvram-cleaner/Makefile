@@ -3,8 +3,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-dvram-cleaner
-PKG_VERSION:=1.4.10
-PKG_RELEASE:=1
+PKG_VERSION:=1.6.8
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-only
 
 LUCI_TITLE:=Dvram Cleaner

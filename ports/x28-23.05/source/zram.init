@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-only
+# Boot-only START link. Kernel shutdown handles active swap; manual stop is empty-only.
+START=15
+extra_command "compact" "Compact zram0 using Dvram safety guards"
+extra_command "status" "Read zram and memory status"
+dvram_call() {
+ local output
+ output=$(printf '%s\n' "$2" | /usr/libexec/rpcd/dvram-cleaner call "$1") || return 1
+ printf '%s\n' "$output"
+ printf '%s\n' "$output" | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'
+}
+start() { dvram_call zram_action '{"action":"start"}'; }
+stop() { dvram_call zram_action '{"action":"stop"}'; }
+compact() { dvram_call compact '{}'; }
+status() { dvram_call status_devices '{}'; }

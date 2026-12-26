@@ -1,9 +1,11 @@
 #!/usr/bin/ucode -S
 // SPDX-License-Identifier: GPL-2.0-only
 
-import * as fs from 'fs';
+const fs = require('fs');
 // FULL
 const init = '/etc/init.d/zram';
+const zram_device = '/dev/zram0';
+const zram_sys = '/sys/block/zram0';
 // END FULL
 const cache = '/proc/sys/vm/drop_caches';
 const lockfile = '/var/lock/dvram-cleaner.lock';
@@ -12,10 +14,18 @@ const methods = { status: {}, reclaim: { mode: '' } };
 // FULL
 const options = { size: 'zram_size_mb', algorithm: 'zram_comp_algo', priority: 'zram_priority' };
 methods.status_summary = {};
+methods.status_devices = {};
+methods.check = {};
+methods.status_settings = {};
+methods.compact = {};
 methods.zram_action = { action: '' };
 methods.zram_settings = { size: '', algorithm: '', priority: '' };
 // END FULL
 
+const badRequest = 'invalid_request';
+const timerError = 'cooldown_unavailable';
+const noProc = 'proc_unavailable';
+const memPath = '/proc/meminfo';
 function reply(code, ok) {
 	return { ok: !!ok, code };
 }
@@ -35,33 +45,34 @@ function write(path, value) {
 	return ok;
 }
 
+// FULL
 function fields(text) {
 	return split(trim(text ?? ''), /\s+/);
 }
+// END FULL
 
-function counters(text, separator, names) {
+function counters(path, pattern) {
 	const out = {};
-	text = '\n' + text;
-	for (let name in names) {
-		const field = '\n' + name + separator;
-		const offset = index(text, field);
-		if (offset < 0)
-			continue;
-		const value = match(substr(text, offset + length(field), 24), /^[ \t]*([0-9]+)/);
-		if (value)
-			out[name] = int(value[1]);
-	}
+	for (let row in match(read(path) ?? '', pattern) ?? [])
+		out[row[2]] = int(row[3], 10);
 	return out;
 }
 
 // FULL
+const systemConfig = 'system';
+const saveError = 'settings_failed';
+const actionError = 'zram_action_failed';
+const unknownState = 'zram_state_unknown';
+const missingState = 'zram_state_unavailable';
+const swapsPath = '/proc/swaps';
+const algPath = '/comp_algorithm';
 function swaps(text) {
-	if (text == null)
+	if (!match(text, /^Filename[ \t]+Type[ \t]+Size[ \t]+Used[ \t]+Priority[ \t]*\n/))
 		return null;
 
 	const out = {};
 	for (let line in split(text, '\n')) {
-		const part = match(line, /^\/dev\/(zram[0-9]+)\s+\S+\s+\d+\s+([0-9]+)\s+(-?[0-9]+)\s*$/);
+		const part = match(line, /^\/dev\/(zram[0-9]+)[ \t]+partition[ \t]+[0-9]+[ \t]+([0-9]+)[ \t]+(-?[0-9]+)[ \t]*$/);
 		if (part)
 			out[part[1]] = { used: int(part[2]), priority: int(part[3]) };
 		else if (match(line, /^\/dev\/zram[0-9]+(\s|$)/))
@@ -72,12 +83,12 @@ function swaps(text) {
 
 // END FULL
 
+// FULL
 function run(...argv) {
 	// Forward argument vectors unchanged, while keeping rpcd's stdout JSON-only.
 	return system(['/bin/sh', '-c', 'exec "$@" >/dev/null 2>&1', 'dvram-cleaner', ...argv]);
 }
 
-// FULL
 function enabled() {
 	// OpenWrt's stock init script only has a static START link.
 	const script = read(init);
@@ -104,13 +115,13 @@ function zram() {
 	if (result.installed) {
 		result.boot = enabled();
 		const config = require('uci').cursor();
-		const section = config.get_first('system', 'system');
+		const section = config.get_first(systemConfig, systemConfig);
 		for (let key in keys(options))
-			result[key] = config.get('system', section, options[key]) ?? '';
+			result[key] = config.get(systemConfig, section, options[key]) ?? '';
 	}
 
 	const disks = devices();
-	const active = length(disks) ? swaps(read('/proc/swaps')) : {};
+	const active = length(disks) ? swaps(read(swapsPath)) : {};
 	for (let dev in disks) {
 		const capacity = capacity_of(dev);
 		if (capacity == null)
@@ -120,7 +131,7 @@ function zram() {
 		const swap = active?.[name];
 		const stats = fields(read(dev + '/mm_stat'));
 		const io = fields(read(dev + '/io_stat'));
-		const algorithms = trim(read(dev + '/comp_algorithm') ?? '');
+		const algorithms = trim(read(dev + algPath) ?? '');
 
 		push(result.devices, {
 			name, active: active == null ? null : !!swap, swapUsedKiB: swap?.used ?? 0, priority: swap?.priority ?? 0,
@@ -133,28 +144,71 @@ function zram() {
 	return result;
 }
 
+function settings_status() {
+	if (!fs.access(init, 'x'))
+		return { ok: true, settings: {} };
+	const config = require('uci').cursor();
+	const section = config.get_first(systemConfig, systemConfig);
+	const out = {};
+	for (let key in keys(options))
+		out[key] = config.get(systemConfig, section, options[key]) ?? '';
+	return { ok: true, settings: out };
+}
+
 // END FULL
 
 function status(detailed) {
-	const text = read('/proc/meminfo');
-	if (text == null)
-		return reply('proc_unavailable');
-
-	const memory = counters(text, ':', [
-		'MemTotal', 'MemAvailable', 'MemFree', 'Cached', 'Buffers', 'SReclaimable',
-		'Dirty', 'SwapTotal', 'SwapFree', 'Shmem'
-	]);
+	const memory = counters(memPath, /(^|\s)(MemTotal|MemAvailable|MemFree|Cached|Buffers|SReclaimable|Dirty|SwapTotal|SwapFree|Shmem):[ \t]+([0-9]+)/g);
 	if (!memory.MemTotal || memory.MemAvailable == null)
-		return reply('proc_unavailable');
-	const vmstat = read('/proc/vmstat');
+		return reply(noProc);
 	const result = { ok: true, memory };
 	// FULL
 	if (detailed)
 		result.zram = zram();
 	// END FULL
-	if (vmstat != null)
-		result.counters = counters(vmstat, ' ', ['oom_kill', 'pswpin', 'pswpout']);
+	result.counters = counters('/proc/vmstat', /(^|\s)(oom_kill|pswpin|pswpout) ([0-9]+)/g);
 	return result;
+}
+
+// FULL
+// Sample on explicit request only. Do not retain interface details or start a timer.
+function check() {
+	const result = status(false);
+	for (let key in ['memory', 'io'])
+		result[key + 'PSI'] = match(fs.readfile('/proc/pressure/' + key, 128), /^some avg10=([0-9.]+)/)?.[1];
+	const net = fs.readfile('/proc/net/dev', 16385);
+	if (net && length(net) <= 16384) {
+		let bytes = 0;
+		for (let line in split(net, '\n')) {
+			const i = index(line, ':');
+			if (i < 0 || trim(substr(line, 0, i)) == 'lo')
+				continue;
+			const row = fields(substr(line, i + 1));
+			if (length(row) < 16)
+				return result;
+			bytes += int(row[0]) + int(row[8]);
+		}
+		result.traffic = bytes;
+	}
+	return result;
+}
+// END FULL
+
+// No sampler. Defer manual work if the kernel reports recent I/O stalls.
+function stalled(path) {
+	return +match(fs.readfile(path, 80) ?? '', /^some avg10=([0-9.]+)/)?.[1];
+}
+function busy() {
+	if (stalled('/proc/pressure/io') > 0) return 'io_busy';
+	if (stalled('/proc/pressure/cpu') >= 10 || stalled('/proc/pressure/memory') >= 1)
+		return 'system_busy';
+	// Sample under the lock immediately before reclaim or legacy Compact.
+	const path = '/proc/net/dev';
+	const first = fs.readfile(path, 16385);
+	if (!first || length(first) > 16384 || !match(first, /lo:\s+[0-9]/))
+		return 'traffic_busy';
+	sleep(500);
+	if (first != fs.readfile(path, 16385)) return 'traffic_busy';
 }
 
 function reclaim(args) {
@@ -167,68 +221,186 @@ function reclaim(args) {
 		return reply('cache_unavailable');
 
 	const now = match(read('/proc/uptime'), /^\d+/)?.[0];
-	const last = read(stamp);
-	if (now == null || (last == null ? fs.stat(stamp) : !match(last, /^\d+\n?$/)))
-		return reply('cooldown_unavailable');
+	const stamp_info = fs.lstat(stamp);
+	if (now == null || (stamp_info && (stamp_info.type != 'file' || stamp_info.nlink != 1)))
+		return reply(timerError);
+	const last = stamp_info ? fs.readfile(stamp, 16) : null;
+	if (stamp_info && (!match(last, /^\d{1,12}\n?$/) || int(last) > int(now)))
+		return reply(timerError);
 	const elapsed = int(now) - int(last);
-	if (last != null && elapsed >= 0 && elapsed < 15)
+	if (last != null && elapsed < 15)
 		return { ok: false, code: 'cooldown', seconds: 15 - elapsed };
 
-	// Only the modes that also drop file pages need to write back first.
-	if (args.mode != 'slab' && run('/bin/sync'))
-		return reply('sync_failed');
-	const start = match(read('/proc/uptime'), /^\d+/)?.[0];
-	if (start == null || !write(stamp, start + '\n'))
-		return reply('cooldown_unavailable');
-	if (!write(cache, value)) {
-		fs.unlink(stamp);
+	const reason = busy(); if (reason) return reply(reason);
+	// The kernel keeps dirty cache pages. Avoid flushing unrelated filesystems.
+	const before = match(fs.readfile(memPath, 512), /\nMemAvailable:\s+([0-9]+)/)?.[1];
+	if (!write(stamp, now + '\n'))
+		return reply(timerError);
+	if (!write(cache, value))
 		return reply('reclaim_failed');
-	}
-	return reply('reclaimed', true);
+	const result = reply('reclaimed', true);
+	if (before != null)
+		result.before = int(before);
+	result.snapshot = status(false);
+	return result;
 }
 
 // FULL
+function pending(config) {
+	return length(config.changes(systemConfig)?.system ?? []) > 0;
+}
+
+function prepare_settings(dir, staged, original, before, args, cursor) {
+	const config = cursor(dir);
+	// Absolute-path UCI loads ignore global deltas. Only work on the copy.
+	if (!write(staged, before) || !config.load(staged))
+		return reply(saveError);
+	const section = config.get_first(systemConfig, systemConfig);
+	if (!section)
+		return reply(saveError);
+	for (let key in keys(options)) {
+		const option = options[key];
+		const value = args[key];
+		if ((config.get(systemConfig, section, option) ?? '') == value)
+			continue;
+		if (!(value == '' ? config.delete(systemConfig, section, option) : config.set(systemConfig, section, option, value)))
+			return reply(saveError);
+	}
+	const expected = sprintf('%J', config.get_all(systemConfig));
+	const verify = cursor(dir);
+	// A partial or unreadable libuci export must never replace system.
+	if (!config.commit(systemConfig) || !verify.load(staged) ||
+	    sprintf('%J', verify.get_all(systemConfig)) != expected ||
+	    !fs.chown(staged, original.uid, original.gid) || !fs.chmod(staged, original.mode))
+		return reply(saveError);
+	return reply('settings_saved', true);
+}
+
+function staged_settings(path, original, before, args, cursor) {
+	const dir = fs.mkdtemp('/etc/config/.dvram-XXXXXX');
+	if (!dir)
+		return reply(saveError);
+	const staged = dir + '/system';
+	let result;
+	try {
+		result = prepare_settings(dir, staged, original, before, args, cursor);
+		if (result.ok) {
+			if (pending(cursor()) || fs.stat('/var/run/uci/system') || read(path) != before ||
+			    fs.lstat(path)?.inode != original.inode)
+				result = reply('pending_settings');
+			else if (!fs.rename(staged, path))
+				result = reply(saveError);
+		}
+	}
+	catch (error) {
+		result = reply(saveError);
+	}
+	fs.unlink(staged);
+	fs.rmdir(dir);
+	return result;
+}
+
+function decimal(text) {
+	return type(text) == 'string' && match(text, /^(0|[1-9][0-9]{0,7})$/);
+}
+
+function ram_kib() {
+	return int(match(read(memPath), /^MemTotal:[ \t]+([0-9]+)/)?.[1]);
+}
+
+function size_ok(value, ram) {
+	return value == '' || (decimal(value) && int(value) >= 1 && int(value) <= int(ram / 512));
+}
+
+function priority_ok(value) {
+	return value == '' || (decimal(value) && int(value) <= 32767);
+}
+
+function has_algorithm(device, name) {
+	const algorithms = fields(read(device + algPath));
+	return index(algorithms, name) >= 0 || index(algorithms, '[' + name + ']') >= 0;
+}
+
+function algorithm_ok(name) {
+	return name == '' || (capacity_of(zram_sys) == null ? name == 'lzo' : has_algorithm(zram_sys, name));
+}
+
+function start_zram() {
+	const capacity = capacity_of(zram_sys);
+	if (capacity == null)
+		return reply(missingState);
+	if (capacity > 0)
+		return reply('zram_device_in_use');
+	if (fs.lstat(zram_device)?.type != 'block')
+		return reply(missingState);
+
+	const config = require('uci').cursor();
+	const section = config.get_first(systemConfig, systemConfig);
+	const ram = ram_kib();
+	if (!section || !ram)
+		return reply(missingState);
+	const size = config.get(systemConfig, section, options.size) ?? '';
+	const priority = config.get(systemConfig, section, options.priority) ?? '';
+	const algorithm = config.get(systemConfig, section, options.algorithm) || 'lzo';
+	if (!size_ok(size, ram))
+		return reply('invalid_size');
+	if (!priority_ok(priority))
+		return reply('invalid_priority');
+	if (!has_algorithm(zram_sys, algorithm))
+		return reply('invalid_algorithm');
+	const bytes = (size == '' ? int(ram / 2048) : int(size)) * 1048576;
+	if (!bytes || !write(zram_sys + algPath, algorithm + '\n') ||
+	    !write(zram_sys + '/disksize', bytes + '\n'))
+		return reply(actionError);
+
+	const failed = run('/bin/busybox', 'mkswap', zram_device) ||
+		run('/bin/busybox', 'swapon', '-d', '-p', priority == '' ? '100' : priority, zram_device);
+	const after = swaps(read(swapsPath));
+	if (!after)
+		return reply(unknownState);
+	if (after.zram0)
+		return failed ? reply(unknownState) : reply('zram_start', true);
+	// Reset only the device initialized in this call, while it is still idle.
+	if (capacity_of(zram_sys) != bytes || !write(zram_sys + '/reset', '1\n'))
+		return reply('zram_start_incomplete');
+	return reply(actionError);
+}
+
 function zram_action(args) {
 	if (!fs.access(init, 'x'))
 		return reply('zram_missing');
 
 	const action = args.action;
-	const swap_table = read('/proc/swaps');
-	const active = swaps(swap_table);
+	const active = swaps(read(swapsPath));
 	if (!active)
-		return reply('proc_unavailable');
-	const names = keys(active);
+		return reply(noProc);
 
 	switch (action) {
-	case 'start': {
-		if (length(names))
+	case 'start':
+		if (active.zram0)
 			return reply('already_active', true);
-		// The stock init script may reset zram0 before setting it up as swap.
-		const capacity = capacity_of('/sys/block/zram0');
-		if (capacity == null)
-			return reply('zram_state_unavailable');
-		if (capacity > 0)
-			return reply('zram_device_in_use');
-		break;
-	}
-	case 'stop':
-		if (!length(names))
+		if (length(keys(active)))
+			return reply('zram_other_active');
+		return start_zram();
+	case 'stop': {
+		if (!active.zram0)
 			return reply('already_stopped', true);
-		// The stock stop script matches any row containing "zram".
-		for (let line in split(swap_table, '\n'))
-			if (index(line, 'zram') >= 0 && !match(line, /^\/dev\/zram[0-9]+[ \t]/))
-				return reply('zram_stop_unsafe');
-		for (let name in names)
-			if (active[name].used)
-				return reply('swap_in_use');
-		break;
+		if (active.zram0.used)
+			return reply('swap_in_use');
+		if (fs.lstat(zram_device)?.type != 'block' || run('/bin/busybox', 'swapoff', zram_device))
+			return reply(actionError);
+		const after = swaps(read(swapsPath));
+		if (!after || after.zram0)
+			return reply(unknownState);
+		if (!write(zram_sys + '/reset', '1\n') || capacity_of(zram_sys) !== 0)
+			return reply('zram_stop_incomplete');
+		return reply('zram_stop', true);
+	}
 	case 'compact':
-		if (!length(names))
+		if (!active.zram0)
 			return reply('zram_inactive');
-		for (let name in names)
-			if (!write('/sys/block/' + name + '/compact', '1\n'))
-				return reply('zram_action_failed');
-		return reply('zram_compact', true);
+		const reason = busy(); if (reason) return reply(reason);
+		return write(zram_sys + '/compact' , '1\n') ? reply('zram_compact', true) : reply(actionError);
 	case 'enable':
 	case 'disable':
 		break;
@@ -237,35 +409,12 @@ function zram_action(args) {
 	}
 
 	if (run(init, action))
-		return reply('zram_action_failed');
+		return reply(actionError);
 
-	const after = swaps(read('/proc/swaps'));
-	if (!after)
-		return reply('proc_unavailable');
-	if ((action == 'start' && !length(keys(after))) ||
-	    (action == 'stop' && length(keys(after))) ||
-	    (action == 'enable' && !enabled()) || (action == 'disable' && enabled()))
-		return reply('zram_action_failed');
+	if (enabled() != (action == 'enable'))
+		return reply(actionError);
 
 	return reply('zram_' + action, true);
-}
-
-function pending(config) {
-	return length(config.changes('system')?.system ?? []) > 0;
-}
-
-function decimal(text) {
-	return text == '' || match(text, /^(0|[1-9][0-9]{0,7})$/);
-}
-
-function algorithm_ok(name) {
-	if (name == '' || name == 'lzo')
-		return true;
-	for (let dev in devices())
-		for (let algo in fields(read(dev + '/comp_algorithm')))
-			if (replace(algo, /[\[\]]/g, '') == name)
-				return true;
-	return false;
 }
 
 function zram_settings(args) {
@@ -276,43 +425,27 @@ function zram_settings(args) {
 	const priority = args.priority;
 	const algorithm = args.algorithm;
 	if (type(size) != 'string' || type(priority) != 'string' || type(algorithm) != 'string')
-		return reply('invalid_request');
-	const ram = int(match(read('/proc/meminfo'), /^MemTotal:[ \t]+([0-9]+)/)?.[1]);
-	if (size != '' && (!decimal(size) || int(size) < 1 || int(size) > int(ram / 512)))
+		return reply(badRequest);
+	if (!size_ok(size, ram_kib()))
 		return reply('invalid_size');
-	if (priority != '' && (!decimal(priority) || int(priority) > 32767))
+	if (!priority_ok(priority))
 		return reply('invalid_priority');
 	if (!algorithm_ok(algorithm))
 		return reply('invalid_algorithm');
 
 	const cursor = require('uci').cursor;
-	if (pending(cursor()) || fs.stat('/var/run/uci/system'))
+	const active = cursor();
+	if (pending(active) || fs.stat('/var/run/uci/system'))
 		return reply('pending_settings');
-	// Absolute-path UCI loads ignore all global deltas. Only these options are committed.
 	const path = '/etc/config/system';
+	const original = fs.lstat(path);
 	const before = read(path);
-	const config = cursor();
-	if (before == null || !config.load(path))
-		return reply('settings_failed');
-	const section = config.get_first('system', 'system');
-	if (!section)
-		return reply('settings_failed');
-	let changed = false;
-	for (let key in keys(options)) {
-		const option = options[key];
-		const value = args[key];
-		if ((config.get('system', section, option) ?? '') == value)
-			continue;
-		if (!(value == '' ? config.delete('system', section, option) : config.set('system', section, option, value)))
-			return reply('settings_failed');
-		changed = true;
-	}
-	if (changed) {
-		if (pending(cursor()) || fs.stat('/var/run/uci/system') || read(path) != before)
-			return reply('pending_settings');
-		if (!config.commit('system'))
-			return reply('settings_failed');
-	}
+	const section = active.get_first(systemConfig, systemConfig);
+	if (original?.type != 'file' || before == null || !section)
+		return reply(saveError);
+	for (let key in keys(options))
+		if ((active.get(systemConfig, section, options[key]) ?? '') != args[key])
+			return staged_settings(path, original, before, args, cursor);
 	return reply('settings_saved', true);
 }
 
@@ -324,10 +457,10 @@ function mutate(action) {
 		args = json(fs.stdin);
 	}
 	catch (error) {
-		return reply('invalid_request');
+		return reply(badRequest);
 	}
 	if (type(args) != 'object')
-		return reply('invalid_request');
+		return reply(badRequest);
 	if (!fs.access('/var/lock'))
 		fs.mkdir('/var/lock', 0755);
 
@@ -339,7 +472,7 @@ function mutate(action) {
 		result = lock.lock('xn') ? action(args) : reply('busy');
 	}
 	catch (error) {
-		result = reply('invalid_request');
+		result = reply(badRequest);
 	}
 	lock.close();
 	return result;
@@ -351,8 +484,12 @@ if (ARGV[0] == 'list')
 else if (ARGV[0] == 'call') {
 	switch (ARGV[1]) {
 	case 'status': result = status(true); break;
+	case 'status_devices': result = status(true); break;
+	case 'status_settings': result = settings_status(); break;
 	case 'reclaim': result = mutate(reclaim); break;
 	// FULL
+	case 'compact': result = mutate(function(args) { return zram_action({ action: 'compact' }); }); break;
+	case 'check': result = check(); break;
 	case 'status_summary': result = status(false); break;
 	case 'zram_action': result = mutate(zram_action); break;
 	case 'zram_settings': result = mutate(zram_settings); break;

@@ -9,56 +9,108 @@ function method(name, ...params) {
 	return rpc.declare({ object: 'dvram-cleaner', method: name, params, reject: true });
 }
 
-const status = method('status');
+const status = method('status_devices');
+const statusSettings = method('status_settings');
 const summary = method('status_summary');
+const check = method('check');
 const reclaim = method('reclaim', 'mode');
 const control = method('zram_action', 'action');
 const settings = method('zram_settings', 'size', 'algorithm', 'priority');
 
 const messages = {
-	proc_unavailable: 'Memory statistics are unavailable.',
-	invalid_request: 'The request is invalid.',
-	invalid_mode: 'Select a supported cache type.',
-	cache_unavailable: 'The kernel cache control is unavailable.',
-	cooldown_unavailable: 'The cache reclaim timer is unavailable.',
-	lock_failed: 'The action lock is unavailable.',
-	busy: 'Another memory action is running.',
-	sync_failed: 'Disk synchronization failed. The cache was kept.',
-	reclaim_failed: 'The kernel rejected the cache request.',
-	reclaimed: 'The kernel accepted the cache reclaim request.',
-	zram_missing: 'Install the official zram-swap package to use this feature.',
-	zram_inactive: 'Start zram before compacting it.',
-	zram_stop_unsafe: 'OpenWrt could also stop another swap entry with zram in its name. No swap was changed.',
-	swap_in_use: 'zram still holds swap pages. Stop was blocked to avoid memory pressure.',
-	already_active: 'zram is already active.',
-	already_stopped: 'zram is already stopped.',
-	zram_state_unavailable: 'The default zram device could not be checked. Swap was not started.',
-	zram_device_in_use: 'zram0 is already configured. Swap was not started to avoid resetting it.',
-	invalid_action: 'The action is unsupported.',
-	zram_action_failed: 'The zram action could not be verified. Check System Log.',
+	proc_unavailable: 'RAM data unavailable.',
+	invalid_request: 'Invalid request.',
+	invalid_mode: 'Invalid cache type.',
+	cache_unavailable: 'Cache control unavailable.',
+	cooldown_unavailable: 'Timer unavailable.',
+	traffic_busy: 'Traffic changed during the safety check. No action ran.',
+	system_busy: 'CPU/RAM busy. Try later.',
+	io_busy: 'I/O busy. Try later.',
+	lock_failed: 'Lock unavailable.',
+	busy: 'Action in progress.',
+	reclaim_failed: 'Cache request rejected.',
+	reclaimed: 'Cache request accepted.',
+	zram_missing: 'Install the official zram-swap package.',
+	zram_inactive: 'Start zram first.',
+	zram_other_active: 'Other zram active.',
+	swap_in_use: 'Swap in use. Stop blocked.',
+	already_active: 'Already active.',
+	already_stopped: 'Already stopped.',
+	zram_state_unavailable: 'Cannot check zram0. Start blocked.',
+	zram_device_in_use: 'zram0 configured. Start blocked.',
+	invalid_action: 'Invalid action.',
+	zram_action_failed: 'Check System Log for zram errors.',
+	zram_state_unknown: 'Swap unknown. Refresh.',
+	zram_start_incomplete: 'zram0 start and reset failed.',
+	zram_stop_incomplete: 'Swap stopped. Reset failed.',
 	zram_start: 'zram started.',
 	zram_stop: 'zram stopped.',
-	zram_compact: 'The compaction request completed.',
-	zram_enable: 'zram will start at boot.',
-	zram_disable: 'zram boot startup is disabled.',
-	invalid_size: 'Enter a whole MiB value up to twice the reported RAM, or leave it empty.',
-	invalid_priority: 'Enter a priority from 0 to 32767, or leave it empty.',
-	invalid_algorithm: 'Select an algorithm available on this router.',
-	pending_settings: 'Apply or discard pending System settings before saving zram settings.',
-	settings_failed: 'Could not save zram settings. Check for pending settings.',
-	settings_saved: 'zram settings saved. They take effect the next time it starts.'
+	zram_compact: 'Compaction complete.',
+	zram_enable: 'Boot enabled.',
+	zram_disable: 'Boot disabled.',
+	invalid_size: 'Max size: twice RAM in MiB.',
+	invalid_priority: 'Priority 0–32767 or blank.',
+	invalid_algorithm: 'Unsupported algorithm.',
+	pending_settings: 'Pending System changes.',
+	settings_failed: 'Save failed. Check settings.',
+	settings_saved: 'Saved for next start.'
 };
 
 const unavailable = '—';
 const mib = (n, divisor = 1024, unit = ' MiB') => Number.isFinite(n)
 	? (n / divisor).toFixed(1).replace(/^-0\.0$/, '0.0') + unit : unavailable;
 
+const tips = {
+	'Available RAM': 'Usable without swap.',
+	'Page cache': 'Cached file data.',
+	'Reclaimable slab': 'Reusable kernel cache.',
+	'OOM kills': 'Low-memory kills.',
+	'Compressed swap': 'Trades CPU for RAM.',
+	'Logical capacity': 'Uncompressed size limit.',
+	'RAM allocated': 'Compressed data plus overhead.',
+	'Estimated memory saved': 'Original minus allocated RAM.',
+	'Capacity (MiB)': 'Blank for automatic size.',
+	'Compression ratio': 'Original / compressed.',
+	'Allocator overhead': 'Allocated − compressed.',
+	'Allocator efficiency': 'Compressed size / allocated RAM.',
+	'Same pages': 'Repeated-value pages.',
+	'Pages compacted': 'Pages freed by compaction.',
+	'Free or discarded pages': 'Released swap slots.',
+	'Memory limit': 'zram allocation cap.',
+	'Swap priority': 'Higher values go first.',
+	'Manual cache reclaim': 'Kernel decides how much.'
+};
+const hints = {
+	slab: 'Unused kernel metadata.',
+	files: 'Clean file data. May raise I/O.',
+	all: 'Both. Keeps pending writes.'
+};
+
+function explain(name) {
+	return tips[name] || name === 'Cache type' ? [name, E('button', { type: 'button', class: 'dvram-info',
+		'aria-label': 'About ' + name, 'aria-expanded': 'false', 'data-tip': name }, 'i')] : name;
+}
+
+function field(name, input) {
+	input.setAttribute('aria-label', name);
+	return E('div', { class: 'dvram-field' }, [E('span', {}, explain(name)), input]);
+}
+
 function table(rows) {
 	return E('table', { class: 'dvram-table' }, rows.map(([name, value]) => {
 		const text = String(value ?? unavailable);
 		return E('tr', { class: 'tr' }, [
-			E('th', { class: 'td', scope: 'row' }, name),
+			E('th', { class: 'td', scope: 'row' }, explain(name)),
 			E('td', { class: 'td', dir: /^[-\d]/.test(text) ? 'ltr' : 'auto' }, text)
+		]);
+	}));
+}
+
+function metricGrid(rows, className = '') {
+	return E('dl', { class: ('dvram-metrics ' + className).trim() }, rows.map(([name, value, highlight]) => {
+		const text = String(value ?? unavailable);
+		return E('div', { class: 'dvram-stat' + (highlight ? ' dvram-stat-primary' : '') }, [
+			E('dt', {}, explain(name)), E('dd', { dir: /^[-\d]/.test(text) ? 'ltr' : 'auto' }, text)
 		]);
 	}));
 }
@@ -69,69 +121,107 @@ function button(label, click, disabled, variant = '') {
 }
 
 function section(title, children) {
-	return E('section', { class: 'cbi-section dvram-card' }, [E('h3', {}, title), ...children]);
+	return E('section', { class: 'cbi-section dvram-card' }, [E('h3', {}, explain(title)), ...children]);
 }
 
 function details(title, children) {
 	return E('details', { class: 'dvram-details' }, [E('summary', {}, title), ...children]);
 }
 
+function deviceDetails(title, rows) {
+	const panel = details(title, []);
+	panel.addEventListener('toggle', () => {
+		if (panel.open && rows) {
+			panel.appendChild(table(rows));
+			rows = null;
+		}
+	});
+	return panel;
+}
+
 function buttons(children) {
 	return E('div', { class: 'dvram-controls' }, children);
 }
 
-function overview(state) {
-	const m = state.memory;
-	const usedSwap = Number.isFinite(m.SwapTotal) && Number.isFinite(m.SwapFree)
+function facts(total, rows) {
+	return E('dl', { class: 'dvram-facts' }, rows.map(([name, value]) => E('div', {}, [
+		E('dt', {}, explain(name)), E('dd', {}, mib(value)),
+		...(Number.isFinite(value) && total > 0 ? [E('meter', { 'aria-label': name + ' share of RAM',
+			min: 0, max: total, value })] : [])
+	])));
+}
+
+function overview({ memory: m, counters }) {
+	const percent = m.MemTotal > 0 && Number.isFinite(m.MemAvailable)
+		? Math.min(100, Math.max(0, 100 * m.MemAvailable / m.MemTotal)) : null;
+	const used = Number.isFinite(m.SwapTotal) && Number.isFinite(m.SwapFree)
 		? Math.max(0, m.SwapTotal - m.SwapFree) : null;
-	const valid = m.MemTotal > 0 && Number.isFinite(m.MemAvailable) && m.MemAvailable >= 0;
-	const available = valid ? Math.min(m.MemAvailable, m.MemTotal) : null;
-	const oom = state.counters?.oom_kill;
-	const reading = (label, amount, total, low = 0) => {
-		const ratio = total > 0 && Number.isFinite(amount) ? Math.min(1, amount / total) : null;
-		return [E('div', { class: 'dvram-reading' }, [
-			E('strong', { class: 'v-meter-big' }, ratio == null ? unavailable : Math.round(ratio * 100) + '%'),
-			E('span', { class: 'v-meter-sub' }, mib(amount, 1024, '') + ' / ' + mib(total))
-		]), ...(ratio == null ? [] : [E('meter', { 'aria-label': label, min: 0, max: total,
-			low, optimum: total, value: ratio * total })])];
-	};
+	const inactive = m.SwapTotal === 0;
 	return E('div', { class: 'dvram-overview' }, [
-		section('Available RAM', [...reading('Available RAM', valid ? m.MemAvailable : null, m.MemTotal, m.MemTotal / 10),
-			...(valid && available < m.MemTotal / 10 ? [E('p', { class: 'alert-message warning' },
-				'Available RAM is below 10%.')] : [])]),
-		section('Swap used / total', [...reading('Swap used', usedSwap, m.SwapTotal),
-			...(oom > 0 ? [E('p', { class: 'alert-message warning' }, 'OOM kills since boot' + ' · ' + oom)] : [])])
+		E('section', { class: 'dvram-summary' }, [
+			E('div', { class: 'dvram-reading' }, [
+				...(percent == null ? [] : [E('span', { class: 'dvram-gauge',
+					style: '--dv-pct:' + percent + '%', role: 'img', 'aria-label': Math.round(percent) + '% available' },
+					E('b', {}, Math.round(percent) + '%'))]),
+				E('div', {}, [E('h3', {}, explain('Available RAM')), E('strong', {}, mib(m.MemAvailable)),
+					E('small', {}, 'of ' + mib(m.MemTotal) + ' total')])
+			]),
+			facts(m.MemTotal, [['Free RAM', m.MemFree], ['Page cache', m.Cached], ['Reclaimable slab', m.SReclaimable]])
+		]),
+		...(percent != null && percent < 10 ? [E('p', { class: 'alert-message warning' },
+			'Available RAM is below 10%.')] : []),
+		E('section', { class: 'dvram-swap' }, [
+			E('h3', {}, explain('Swap used / total')),
+			E('span', { class: inactive ? 'dvram-state' : '' }, inactive ? 'Inactive' : mib(used, 1024, '') + ' / ' + mib(m.SwapTotal)),
+			...(used != null && m.SwapTotal > 0 ? [E('meter', { 'aria-label': 'Swap used', min: 0,
+				max: m.SwapTotal, value: used })] : [])
+		]),
+		...(counters?.oom_kill > 0 ? [E('p', { class: 'alert-message warning' },
+			'OOM kills since boot · ' + counters.oom_kill)] : [])
 	]);
 }
 
 function memoryDetails({ memory: m, counters: c = {} }) {
-	return section('Memory details', [table([
-		['Free RAM', mib(m.MemFree)],
-		['Page cache', mib(m.Cached)],
-		['Reclaimable kernel slab', mib(m.SReclaimable)],
-		['Dirty data', mib(m.Dirty)],
-		['OOM kills since boot', c.oom_kill],
-		['Pages swapped in / out since boot', (c.pswpin ?? unavailable) + ' / ' + (c.pswpout ?? unavailable)]
-	])]);
+	return E('div', { class: 'dvram-pair' }, [
+		section('Memory details', [facts(m.MemTotal, [
+			['Free RAM', m.MemFree], ['Page cache', m.Cached], ['Reclaimable slab', m.SReclaimable],
+			['Dirty data', m.Dirty]
+		])]),
+		section('Since boot', [metricGrid([
+			['Pages swapped in', c.pswpin], ['Pages swapped out', c.pswpout],
+			['OOM kills', c.oom_kill, c.oom_kill > 0]
+		])])
+	]);
 }
 
 function device(d) {
 	const size = n => mib(n, 1048576);
 	const validCompression = Number.isFinite(d.original) && d.compressed > 0;
 	const validAllocation = Number.isFinite(d.allocated) && Number.isFinite(d.compressed) && d.allocated >= d.compressed;
-	return section(E('bdi', {}, d.name + ' · ' + (d.active == null ? unavailable : d.active ? 'Active' : 'Inactive')), [
-		table([
+	const swap = d.active == null ? null : d.swapUsedKiB;
+	const state = d.active == null ? 'Unknown' : d.active ? 'Active' : 'Inactive';
+	const stateClass = d.active == null ? 'unknown' : d.active ? 'active' : 'inactive';
+	return E('section', { class: 'cbi-section dvram-card dvram-device' }, [
+		E('header', { class: 'dvram-device-heading' }, [
+			E('h3', {}, E('bdi', {}, d.name)),
+			E('span', { class: 'dvram-state dvram-state-' + stateClass }, state)
+		]),
+		metricGrid([
 			['Logical capacity', size(d.capacity)],
-			['Swap used', mib(d.active == null ? null : d.swapUsedKiB)],
+			['Swap used', mib(swap)],
+			['RAM allocated', size(d.allocated)],
+			['Estimated memory saved', size(d.original == null || d.allocated == null ? null : d.original - d.allocated), true]
+		], 'dvram-device-metrics'),
+		...(d.capacity > 0 && swap != null ? [E('meter', { min: 0, max: d.capacity / 1024,
+			value: swap, 'aria-label': d.name + ' swap used' })] : []),
+		deviceDetails('Device details', [
 			['Original data', size(d.original)],
 			['Compressed data', size(d.compressed)],
-			['RAM allocated', size(d.allocated)],
-			['Estimated memory saved', size(d.original == null || d.allocated == null ? null : d.original - d.allocated)],
 			['Peak allocation', size(d.peak)],
 			['Algorithm', d.algorithm || unavailable],
 			['Swap priority', d.active ? d.priority : unavailable]
 		]),
-		details('Compression details', [table([
+		deviceDetails('Compression details', [
 			['Compression ratio', validCompression ? (d.original / d.compressed).toFixed(2) + '×' : unavailable],
 			['Allocator overhead', size(validAllocation ? d.allocated - d.compressed : null)],
 			['Allocator efficiency', validAllocation && d.allocated > 0 ? Math.round(100 * d.compressed / d.allocated) + '%' : unavailable],
@@ -139,7 +229,7 @@ function device(d) {
 			['Same pages', d.samePages],
 			['Pages compacted', d.compactedPages],
 			['Free or discarded pages', d.freedPages]
-		])])
+		])
 	]);
 }
 
@@ -189,8 +279,48 @@ return view.extend({
 			E('div', { class: 'dvram-toolbar' }, [this.dashboardTabs, this.dashboardRefresh]),
 			this.dashboardFeedback, this.dashboardEmpty,
 			...this.dashboardItems.map(item => item.panel)]);
+		const root = this.dashboardRoot;
+		let active;
+		const close = () => {
+			if (!active) return;
+			active.setAttribute('aria-expanded', 'false');
+			active = null;
+			root.querySelector('.dvram-help')?.remove();
+		};
+		this.dashboardCloseHelp = close;
+		root.addEventListener('click', event => {
+			const target = event.target;
+			if (target.closest('.dvram-help') || target.matches('select, option'))
+				return;
+			const name = target.dataset?.tip;
+			if (!active && !name) return;
+			const show = name && target.getAttribute('aria-expanded') === 'false';
+			close();
+			if (!show)
+				return;
+			const text = name === 'Cache type' ? hints[this.dashboardMode.value] : tips[name];
+			const note = E('div', { class: 'dvram-help', role: 'status' }, text);
+			active = target;
+			target.setAttribute('aria-expanded', 'true');
+			const parent = target.closest('.dvram-field, .dvram-facts > div, th, .dvram-swap');
+			if (target.closest('.dvram-settings'))
+				target.closest('.dvram-settings').append(note);
+			else if (parent)
+				parent.append(note);
+			else
+				(target.closest('.dvram-metrics, .dvram-reading') || target.parentElement).after(note);
+		});
+		root.addEventListener('keydown', event => {
+			if (event.key === 'Escape') close();
+		});
+		root.addEventListener('change', event => {
+			if (event.target === this.dashboardMode) {
+				const note = event.target.parentElement.querySelector('.dvram-help');
+				if (note) note.textContent = hints[event.target.value];
+			}
+		});
 		this.dashboardPaint();
-		return this.dashboardRoot;
+		return root;
 	},
 
 	dashboardPaint() {
@@ -208,6 +338,7 @@ return view.extend({
 	},
 
 	dashboardPaintPanel() {
+		this.dashboardCloseHelp();
 		for (const [index, item] of this.dashboardItems.entries()) {
 			const selected = this.dashboardSelected === index;
 			item.tab.tabIndex = selected ? 0 : -1;
@@ -252,21 +383,29 @@ return view.extend({
 		this.dashboardRoot.setAttribute('aria-busy', 'true');
 		for (const control of this.dashboardRoot.querySelectorAll('button:not([role="tab"]):not(:disabled)'))
 			control.disabled = true;
+		let snapshot;
 		if (action) {
 			try {
 				const result = await action();
-				const text = result?.code === 'cooldown'
-					? 'Please wait %s seconds before reclaiming cache again.'.format(result.seconds)
-					: messages[result?.code] || 'The result could not be verified. Check the current state before retrying.';
+				let text = result?.code === 'cooldown'
+					? 'Retry in %s seconds.'.format(result.seconds)
+					: messages[result?.code] || 'Unknown result. Refresh before retrying.';
+				if (['traffic_busy','cooldown','io_busy','system_busy'].includes(result?.code)) snapshot = this.dashboardState;
+				if (result?.code === 'reclaimed' && result.snapshot?.ok) {
+					snapshot = result.snapshot;
+					text += ' Available RAM: ' + mib(result.before) + ' → ' + mib(snapshot.memory.MemAvailable);
+					this.dashboardLast = snapshot.memory;
+				}
 				this.dashboardNotice = { ok: result?.ok === true, text };
 			}
 			catch {
-				this.dashboardNotice = { ok: false, text: 'The request was interrupted. Check the current state before retrying.' };
+				this.dashboardNotice = { ok: false, text: 'Interrupted. Refresh before retrying.' };
 			}
 		}
 		try {
+			if (snapshot !== this.dashboardState && this.dashboardState?.traffic != null) this.dashboardSample = this.dashboardState;
 			this.dashboardState = document.hidden || !this.dashboardRoot.isConnected ? undefined
-				: await (this.dashboardZramOpen ? status() : summary());
+				: snapshot ?? await (this.dashboardZramOpen ? status() : this.dashboardSelected === 2 ? check() : summary());
 		}
 		catch {
 			this.dashboardState = null;
@@ -299,16 +438,43 @@ return view.extend({
 
 	dashboardCachePanel() {
 		const mode = this.dashboardMode ??= options([
-			['all', 'File cache and reclaimable slab'],
+			['slab', 'Reclaimable slab only'],
 			['files', 'File cache only'],
-			['slab', 'Reclaimable slab only']
+			['all', 'File cache and reclaimable slab']
 		], 'Cache type');
-		return section('Manual cache reclaim', [
-			E('p', { class: 'cbi-section-descr' }, 'Rebuilding cache may temporarily increase disk I/O.'),
-			buttons([E('label', { class: 'dvram-field' }, ['Cache type', mode]),
-				this.dashboardAction('Reclaim cache', 'Run a one-time cache reclaim?' + ' ' +
-				'File cache modes synchronize pending writes first. Rebuilding cache may temporarily increase disk I/O.',
-				() => reclaim(mode.value), false, 'cbi-button-action important', 'cbi-button-negative important')])
+		const { memory: m, memoryPSI, ioPSI, traffic } = this.dashboardState;
+		const last = this.dashboardLast;
+		const clean = Math.max(0, m.Cached - m.Shmem - m.Dirty);
+		const availablePct = m.MemTotal > 0 && Number.isFinite(m.MemAvailable)
+			? Math.round(100 * m.MemAvailable / m.MemTotal) : null;
+		const caption = [];
+		if (last && m !== last)
+			caption.push('Cache Δ since reclaim: ' + mib(m.Cached - last.Cached));
+		if (memoryPSI == null && ioPSI == null && traffic == null)
+			caption.push('Refresh for PSI and traffic.');
+		else {
+			caption.push('10s PSI (%) · RAM ' + (memoryPSI ?? unavailable) + ' · I/O ' + (ioPSI ?? unavailable));
+			const previous = this.dashboardSample;
+			if (traffic != null && previous && traffic >= previous.traffic && m !== previous.memory)
+				caption.push('Interface totals Δ: ' + mib(traffic - previous.traffic, 1048576));
+			else if (traffic != null)
+				caption.push('Refresh for traffic delta.');
+		}
+		return E('div', { class: 'dvram-pair' }, [
+			section('Cache snapshot', [
+				facts(m.MemTotal, [['Page cache', m.Cached], ['Reclaimable slab', m.SReclaimable], ['Dirty data', m.Dirty]]),
+				E('p', { class: 'dvram-caption' }, 'Est. clean file cache: ' + mib(clean)),
+				...caption.map(t => E('p', { class: 'dvram-caption' }, t))
+			]),
+			section('Manual cache reclaim', [
+				field('Cache type', mode),
+				E('p', { class: 'dvram-action-note' }, ioPSI > 0 ? 'I/O busy. Try later.' :
+					availablePct != null && availablePct >= 10 && !(memoryPSI > 0)
+						? 'Available RAM ' + availablePct + '%. Reclaim is usually unnecessary; later reads may refill cache.'
+						: 'Low available RAM. Wait for idle traffic before reclaim.'),
+				this.dashboardAction('Reclaim cache', 'Run a one-time cache reclaim? This may increase I/O.',
+					() => reclaim(mode.value), ioPSI > 0, 'cbi-button-action important', 'cbi-button-negative important')
+			])
 		]);
 	},
 
@@ -323,59 +489,83 @@ return view.extend({
 		}, this.dashboardBusy);
 		const z = this.dashboardZramOpen && this.dashboardState.zram;
 		if (!z)
-			return section('zram', [toggle]);
+			return section('Compressed swap', [E('div', { class: 'dvram-status' }, [
+				E('span', {}, 'Devices and settings'), toggle
+			])]);
 		const devices = z.devices || [];
 		const cards = devices.map(device);
 		if (!z.installed)
-			return section('zram', [toggle, E('p', {}, messages.zram_missing), ...cards]);
+			return section('Compressed swap', [E('div', { class: 'dvram-status' }, [
+				E('span', {}, messages.zram_missing), toggle
+			]), ...cards]);
 
-		const active = devices.some(d => d.active);
-		const unknown = devices.some(d => d.active == null);
-		const used = devices.some(d => d.active && d.swapUsedKiB > 0);
+		const target = devices.find(d => d.name === 'zram0');
+		const active = target?.active === true;
+		const unknown = target?.active == null;
+		const used = active && target.swapUsedKiB > 0;
+		const empty = active && target.swapUsedKiB === 0;
 		const controls = [
-			['start', 'Start zram', 'Start compressed RAM swap now?', active || unknown],
-			['stop', 'Stop empty zram', 'Deactivate zram if it holds no swap pages?', !active || used || unknown],
-			['compact', 'Compact zram', 'Compact zram memory? This may briefly increase CPU load.', !active || unknown],
+			['start', 'Start zram', 'Start compressed RAM swap on zram0 now?',
+				unknown || target.capacity > 0 || devices.some(d => d.active)],
+			['stop', 'Stop empty zram', 'Stop empty zram0?', !active || used],
+			['compact', 'Compact zram', 'Compact zram0? CPU may spike.', !active || empty],
 			[z.boot ? 'disable' : 'enable', z.boot ? 'Disable at boot' : 'Enable at boot',
 				'Change whether zram starts during boot?', false]
 		];
 
-		return [section('zram', [
-			E('div', { class: 'dvram-status' }, [E('span', {}, z.boot ? 'Starts at boot' : 'Starts on demand'), toggle]),
+		return [section('Compressed swap', [
+			E('div', { class: 'dvram-status' }, [E('span', {
+				class: 'dvram-state' + (z.boot ? ' dvram-state-active' : '')
+			}, z.boot ? 'Starts at boot' : 'Starts on demand'), toggle]),
 			buttons(controls.map(([command, label, description, disabled]) =>
-				this.dashboardAction(label, description, () => control(command), disabled,
+				this.dashboardAction(label, description, command === 'compact' ? method('compact') : () => control(command), disabled,
 					command === 'start' ? 'cbi-button-action important' : ''))),
-			...(used ? [E('p', { class: 'alert-message notice' }, 'Stop becomes available when zram holds no swap pages.')] : [])
-		]), ...cards, section('zram configuration', [this.dashboardZramSettings(z, devices)])];
+			...(used ? [E('p', { class: 'alert-message notice' }, 'Empty swap before stopping.')] : []),
+			...(empty ? [E('p', { class: 'dvram-action-note' }, 'Swap is empty. Compaction is unlikely to free RAM.')] : [])
+		]), ...cards, E('section', { class: 'cbi-section dvram-card' }, this.dashboardZramSettings(z, target))];
 	},
 
-	dashboardZramSettings(z, devices) {
-		const choices = new Set(['lzo']);
-		for (const d of devices)
-			for (const value of (d.algorithms || '').replace(/[\[\]]/g, '').split(/\s+/))
-				if (value) choices.add(value);
-		if (z.algorithm) choices.add(z.algorithm);
-
-		const label = (name, field) => E('label', { class: 'dvram-field' }, [name, field]);
-		const number = (value, placeholder, min, max) => E('input', {
-			class: 'cbi-input-text', type: 'number', step: '1', min, max, placeholder, value
+	dashboardZramSettings(z, target) {
+		const body = E('div');
+		const panel = details('Settings for next start', [body]);
+		let loaded = false;
+		let loading = false;
+		const paint = values => {
+			const choices = new Set((target?.algorithms ?? 'lzo').replace(/[\[\]]/g, '').split(/\s+/).filter(Boolean));
+			if (values.algorithm) choices.add(values.algorithm);
+			const number = (value, placeholder, min, max) => E('input', {
+				class: 'cbi-input-text', type: 'number', step: '1', min, max, placeholder, value
+			});
+			const size = number(values.size, 'Automatic', 1, Math.floor(this.dashboardState.memory.MemTotal / 512));
+			const priority = number(values.priority, '100', 0, 32767);
+			const algorithm = options([['', 'Default (LZO)'], ...Array.from(choices, name => [name, name])]);
+			algorithm.value = values.algorithm || '';
+			const save = this.dashboardAction('Save zram settings', 'Save for next start?',
+				() => settings(size.value, algorithm.value, priority.value), false, 'cbi-button-save important');
+			save.addEventListener('click', event => {
+				if (!size.reportValidity() || !priority.reportValidity())
+					event.stopImmediatePropagation();
+			}, true);
+			dom.content(body, [E('p', {}, 'Active swap stays unchanged.'),
+				E('div', { class: 'dvram-settings' }, [field('Capacity (MiB)', size),
+					field('Compression algorithm', algorithm), field('Priority', priority), save])]);
+		};
+		panel.addEventListener('toggle', async () => {
+			if (!panel.open || loaded || loading) return;
+			if (z.size != null) { paint(z); loaded = true; return; }
+			loading = true;
+			body.textContent = 'Loading settings…';
+			try {
+				const response = await statusSettings();
+				loading = false;
+				if (!panel.isConnected || !panel.open) return;
+				if (!response?.ok || !response.settings) throw new Error('settings unavailable');
+				Object.assign(z, response.settings);
+				paint(z);
+				loaded = true;
+			}
+			catch { loading = false; if (panel.isConnected) body.textContent = 'Settings unavailable. Close and reopen to retry.'; }
 		});
-		const size = number(z.size, 'Automatic', 1, Math.floor(this.dashboardState.memory.MemTotal / 512));
-		const priority = number(z.priority, '100', 0, 32767);
-		const algorithm = options([['', 'Default (LZO)'], ...Array.from(choices, name => [name, name])]);
-		algorithm.value = z.algorithm || '';
-
-		const save = this.dashboardAction('Save zram settings', 'Save these options for the next start?',
-			() => settings(size.value, algorithm.value, priority.value), false, 'cbi-button-save important');
-		save.addEventListener('click', event => {
-			if (!size.reportValidity() || !priority.reportValidity())
-				event.stopImmediatePropagation();
-		}, true);
-
-		return details('Settings for next start', [
-			E('p', {}, 'Saving changes only the zram options. An active zram device keeps its current settings.'),
-			E('div', { class: 'dvram-settings' }, [label('Capacity (MiB)', size),
-				label('Compression algorithm', algorithm), label('Priority', priority), save])
-		]);
+		return panel;
 	}
 });

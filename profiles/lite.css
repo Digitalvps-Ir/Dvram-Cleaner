@@ -1,18 +1,66 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-.dvram-lite > div { margin-block: var(--v-sp-4, 16px); }
-.dvram-lite table { width: 100%; border-collapse: collapse; }
-.dvram-lite :is(th,td) {
-	padding: var(--v-sp-2, 8px);
-	border-bottom: 1px solid var(--v-line, #b9bec5);
+.dvram-lite {
+	--dv-line: var(--v-line, #b9bec5);
+	--dv-muted: var(--v-text-2, #68727d);
+	--dv-focus: var(--v-focus, #28609b);
+	--dv-mono: var(--v-mono, ui-monospace, monospace);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
 }
-.dvram-lite th { color: var(--v-text-2, currentColor); text-align: start; font-weight: 500; }
-.dvram-lite td { text-align: end; white-space: nowrap; font: var(--v-fs-sm, 12px)/1.4 var(--v-mono, monospace); }
-.dvram-lite tr:last-child > * { border: 0; }
-.dvram-lite .dvram-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.dvram-lite label { display: grid; gap: 4px; max-width: 100%; }
-.dvram-lite select { width: 100%; }
+
+.dvram-lite h2 { margin: 0 0 var(--v-sp-4, 16px); font-size: 1.25rem; }
+.dvram-lite .dvram-toolbar { display: flex; justify-content: flex-end; margin-block-end: var(--v-sp-4, 16px); }
+.dvram-lite .dvram-card {
+	min-inline-size: 0;
+	margin: 0 0 var(--v-sp-4, 16px);
+	padding: var(--v-sp-4, 16px) var(--v-card-px, 16px);
+	border: 1px solid var(--dv-line);
+	border-radius: var(--v-r-lg, 8px);
+	background: var(--v-surface, transparent);
+}
+.dvram-lite .dvram-card > h3 { margin: 0 0 var(--v-sp-4, 16px); font-size: 14px; font-weight: 600; }
+.dvram-lite :is(.dvram-lite-primary, .dvram-lite-stat) {
+	min-inline-size: 0;
+	padding: var(--v-sp-4, 16px);
+	border: 1px solid var(--dv-line);
+	border-radius: var(--v-r, 6px);
+	background: var(--v-surface-2, rgba(127, 127, 127, .06));
+}
+.dvram-lite .dvram-lite-primary { margin-block-end: var(--v-sp-2, 8px); border-inline-start: 2px solid var(--dv-focus); }
+.dvram-lite .dvram-lite-metric-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--dv-muted); }
+.dvram-lite .dvram-lite-metric-heading strong { color: var(--dv-focus); font-variant-numeric: tabular-nums; }
+.dvram-lite .dvram-lite-primary-value { margin-block: 8px; font: 650 1.5rem/1.2 var(--dv-mono); font-variant-numeric: tabular-nums; }
+.dvram-lite meter { display: block; inline-size: 100%; block-size: 6px; }
+.dvram-lite meter::-webkit-meter-bar { background: var(--v-surface-3, #a1aab75c); border: 0; }
+.dvram-lite meter::-webkit-meter-optimum-value { background: var(--v-meter, #2465b1); }
+.dvram-lite meter::-moz-meter-bar { background: var(--v-meter, #2465b1); }
+.dvram-lite .dvram-lite-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--v-sp-2, 8px); margin: 0; }
+.dvram-lite .dvram-lite-stat dt { color: var(--dv-muted); font-size: var(--v-fs-sm, 12px); line-height: 1.4; }
+.dvram-lite .dvram-lite-stat dd { margin: 8px 0 0; font: 600 .95rem/1.35 var(--dv-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dvram-lite .dvram-action-note { max-inline-size: 100%; height: auto; max-height: none; padding-inline-start: var(--v-sp-4, 16px); border-inline-start: 2px solid var(--dv-focus); overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+.dvram-lite .dvram-controls { display: flex; align-items: end; flex-wrap: wrap; gap: var(--v-sp-2, 8px); }
+.dvram-lite label { display: grid; gap: 4px; min-inline-size: 0; max-inline-size: 100%; }
+.dvram-lite select { inline-size: 100%; }
+.dvram-lite :is(.cbi-button, select, input):focus-visible, #modal_overlay > .dvram-modal button:focus-visible { outline: 2px solid var(--dv-focus); outline-offset: 2px; }
 .dvram-modal { direction: ltr; text-align: start; }
 @media (max-width: 560px) {
-	.dvram-lite label { width: 100%; }
-	.dvram-lite .cbi-button, .dvram-lite select { min-height: 44px; }
+
+	.dvram-lite .dvram-lite-stat { padding: 12px; }
+	.dvram-lite .dvram-lite-stat dd { font-size: clamp(.72rem, 3.2vw, .9rem); }
+}
+
+#modal_overlay .dvram-modal .button-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#modal_overlay .dvram-modal .button-row button { width: 100%; min-width: 0; margin: 0; height: auto; white-space: normal; }
+@media (max-width: 560px) {
+	.dvram-lite :is(.cbi-button, select), #modal_overlay .dvram-modal .button-row button { width: 100%; min-height: 44px; }
+}
+.dvram-lite .dvram-lite-stat { display: flex; flex-direction: column; justify-content: space-between; }
+.dvram-lite .dvram-controls > * { box-sizing: border-box; flex: 1 1 0; min-width: 0; }
+@media (max-width: 560px) {
+	.dvram-lite .dvram-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 374px) {
+	.dvram-lite .dvram-lite-grid { grid-template-columns: minmax(0, 1fr); }
+	.dvram-lite .dvram-lite-stat { flex-direction: row; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+	.dvram-lite .dvram-lite-stat dd { margin: 0; }
 }

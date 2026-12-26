@@ -50,11 +50,11 @@ minify_js() {
 }
 
 minify_css() {
-	if [ -n "${DVRAM_ESBUILD:-}" ]; then
-		"$DVRAM_ESBUILD" --minify-whitespace --legal-comments=inline --loader=css < "$1" > "$2"
-	else
-		cp "$1" "$2"
+	if [ -z "${DVRAM_ESBUILD:-}" ] || [ ! -x "$DVRAM_ESBUILD" ]; then
+		printf 'DVRAM_ESBUILD must point to an executable esbuild binary; release CSS is never copied unminified.\n' >&2
+		return 1
 	fi
+	"$DVRAM_ESBUILD" --minify --target=chrome105,firefox102,safari16 --legal-comments=inline --loader=css < "$1" > "$2"
 }
 
 strip_backend() (
@@ -62,8 +62,30 @@ strip_backend() (
 	if [ -n "${DVRAM_TERSER:-}" ]; then
 		# The expanded format emits semicolons required by ucode. Do not apply JS rewrites.
 		source="$work/renamed.uc"
-		node "$DVRAM_TERSER" "$1" --mangle toplevel=true \
-			--format beautify=true,indent_level=0 --output "$source"
+		node - "$DVRAM_TERSER" "$1" "$source" <<'JS'
+const fs = require('node:fs');
+const path = require('node:path');
+const [cli, input, output] = process.argv.slice(2);
+const { minify } = require(path.resolve(path.dirname(fs.realpathSync(cli)), '..'));
+// Unlike JavaScript, the ucode lexer does not accept $ in identifiers.
+const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_';
+const nthIdentifier = { get(ordinal) {
+	let name = '';
+	do {
+		name += alphabet[ordinal % alphabet.length];
+		ordinal = Math.floor(ordinal / alphabet.length) - 1;
+	} while (ordinal >= 0);
+	return name;
+} };
+minify(fs.readFileSync(input, 'utf8'), {
+	compress: false,
+	mangle: { toplevel: true, nth_identifier: nthIdentifier },
+	format: { beautify: true, indent_level: 0 }
+}).then(({ code }) => fs.writeFileSync(output, code)).catch(error => {
+	console.error(error);
+	process.exitCode = 1;
+});
+JS
 		{
 			head -n 2 "$1"
 			sed '1d' "$source" | "$work/luci-tools/jsmin"
@@ -83,9 +105,14 @@ minify_js "$view" "$work/minified.js"
 mv "$work/minified.js" "$view"
 layout="$app/htdocs/luci-static/resources/dvram-cleaner/layout.css"
 minify_css "$layout" "$work/app/www/luci-static/resources/dvram-cleaner/layout.css"
-awk '$0 == "/* Full view only */" { exit } { print }' "$layout" > "$work/shared.css"
 backend="$work/app/usr/libexec/rpcd/dvram-cleaner"
-strip_backend "$backend" "$work/native.uc"
+# Keep the unbundled LuCI tree functional. Only the hybrid package dispatches check in C.
+# list and the short read paths are native. Keep the standalone source complete.
+actions() {
+ sed '/^const methods = /d; /^methods\./d; /^if (ARGV\[0\] == .list.)/,+1d; /^else if (ARGV/s/^else //; /case .status_summary.:/d' "$1"
+}
+actions "$backend" | sed ' /^\/\/ Sample on explicit request/,/^}$/d; /case .compact.: result = mutate/d; /case .check.: result = check()/d' > "$work/action-source.uc"
+strip_backend "$work/action-source.uc" "$work/native.uc"
 mv "$work/native.uc" "$backend"
 for descriptor in "$work/app"/usr/share/*/*/*.json; do
 	tr -d '\n\t' < "$descriptor" > "$work/descriptor.json"
@@ -102,6 +129,21 @@ SH
 
 pack() (
 	stage="$1" package="$2" description="$3" deps="$4"
+	case "$DVRAM_ARCH" in x86_64|aarch64_cortex-a53) ;; *) exit 2;; esac
+	reader="$stage/usr/libexec/rpcd/${package#luci-app-}"
+	flag=
+	arch_flags=
+	if [ "$DVRAM_ARCH" = aarch64_cortex-a53 ]; then arch_flags=-mcmodel=tiny; fi
+	if [ "$package" = luci-app-dvram-resources ]; then
+		flag=-DRESOURCES
+	else
+		mv "$reader" "$stage/usr/libexec/${package#luci-app-}.uc"
+		if [ "$package" = luci-app-dvram-cleaner-lite ]; then flag=-DLITE; fi
+	fi
+        "$DVRAM_CC" ${DVRAM_CC_FLAGS:-} -nostdlib $flag $arch_flags -Wl,-T,"$root/tools/full.ld" -fvisibility=hidden -Oz -fPIE -pie -ffreestanding -fstack-protector-strong -mstack-protector-guard=global -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra -Werror -Wno-unused-function -Wl,--no-dynamic-linker,--build-id=none,-z,noexecstack,-z,noseparate-code,-z,relro,-z,now,-z,max-page-size=4096 "$root/tools/full.c" -o "$reader"
+        if readelf -rW "$reader" | grep -q ' R_'; then echo 'Unexpected runtime relocations' >&2; exit 1; fi
+	"$DVRAM_STRIP" --strip-section-headers "$reader"
+	python3 "$root/tools/bundle.py" "$stage/www/luci-static/resources"
 	find "$stage" -type d -exec chmod 0755 {} +
 	find "$stage" -type f -exec chmod 0644 {} +
 	if [ -d "$stage/usr/libexec/rpcd" ]; then
@@ -112,7 +154,7 @@ pack() (
 		--script "post-install:$work/refresh-rpcd" \
 		--script "post-upgrade:$work/refresh-rpcd" \
 		--script "post-deinstall:$work/refresh-rpcd" \
-		-I "name:$package" -I "version:$version" -I 'arch:noarch' \
+		-I "name:$package" -I "version:$version" -I "arch:$DVRAM_ARCH" \
 		-I 'license:GPL-2.0-only' -I "origin:$name" \
 		-I "description:$description" -I "depends:$deps"
 	if [ -n "${DVRAM_ZOPFLI:-}" ]; then
@@ -131,7 +173,8 @@ awk '
 	$0 ~ /^[ \t]*\/\/ END FULL$/ { full=0; next }
 	!full { print }
 ' "$app/root/usr/libexec/rpcd/dvram-cleaner" > "$work/lite-source.uc"
-strip_backend "$work/lite-source.uc" "$lite/usr/libexec/rpcd/dvram-cleaner-lite"
+actions "$work/lite-source.uc" | sed '/case .status.: result = status(true)/d' > "$work/lite-actions.uc"
+strip_backend "$work/lite-actions.uc" "$lite/usr/libexec/rpcd/dvram-cleaner-lite"
 cat > "$lite/usr/share/luci/menu.d/$lite_name.json" <<'JSON'
 {"admin/services/dvram-cleaner-lite":{"title":"Dvram Cleaner Lite","order":16,"action":{"type":"view","path":"dvram-cleaner-lite"},"depends":{"acl":["luci-app-dvram-cleaner-lite"]}},"admin/status/dvram-cleaner-lite":{"action":{"type":"alias","path":"admin/services/dvram-cleaner-lite"},"depends":{"acl":["luci-app-dvram-cleaner-lite"]}}}
 JSON
@@ -160,16 +203,15 @@ resource="$work/resources"
 mkdir -p "$resource/www"
 cp -R "$resource_source/root/." "$resource/"
 cp -R "$resource_source/htdocs/." "$resource/www/"
-cat "$work/shared.css" "$resource_source/layout.css" > "$work/resources.css"
 mkdir -p "$resource/www/luci-static/resources/dvram-resources"
-minify_css "$work/resources.css" "$resource/www/luci-static/resources/dvram-resources/layout.css"
+minify_css "$resource_source/layout.css" "$resource/www/luci-static/resources/dvram-resources/layout.css"
 resource_view="$resource/www/luci-static/resources/view/dvram-resources.js"
 minify_js "$resource_view" "$work/minified.js"
 mv "$work/minified.js" "$resource_view"
 resource_backend="$resource/usr/libexec/rpcd/dvram-resources"
 strip_backend "$resource_backend" "$work/native.uc"
 mv "$work/native.uc" "$resource_backend"
-pack "$resource" "$resource_name" "Read-only Dvram resource snapshot for LuCI" "luci-base rpcd ucode ucode-mod-fs"
+pack "$resource" "$resource_name" "Read-only Dvram resource snapshot for LuCI" "luci-base rpcd libc"
 
 cp "$work/keys/dvram-cleaner-release.pem" "$work/"
 (

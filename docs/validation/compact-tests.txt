@@ -1,0 +1,30 @@
+zram_missing passed
+lock_failed passed
+lock_failed passed
+proc_unavailable passed
+zram_inactive passed
+zram_state_unavailable passed
+io_busy passed
+io_busy passed
+io_busy passed
+system_busy passed
+system_busy passed
+busy passed
+traffic_busy passed
+zram_compact passed
+zram_compact passed
+zram_inactive passed
+proc_unavailable passed
+proc_unavailable passed
+proc_unavailable passed
+check fixture passed
+dispatch allowlist passed
+swap_empty passed
+zram_compact passed
+compact_cooldown passed
+cooldown_unavailable passed
+cooldown_unavailable passed
+system_busy passed
+system_busy passed
+compact guard regressions passed
+overview skips vmstat, PSI and interface sampling passed

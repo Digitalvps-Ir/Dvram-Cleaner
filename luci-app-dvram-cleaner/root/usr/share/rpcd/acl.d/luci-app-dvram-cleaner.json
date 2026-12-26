@@ -5,7 +5,7 @@
 			"ubus": {
 				"dvram-cleaner": [
 					"status",
-					"status_summary"
+					"status_summary", "check", "status_devices", "status_settings"
 				]
 			}
 		},
@@ -13,7 +13,7 @@
 			"ubus": {
 				"dvram-cleaner": [
 					"reclaim",
-					"zram_action",
+					"zram_action", "compact",
 					"zram_settings"
 				]
 			}

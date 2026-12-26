@@ -1,0 +1,30 @@
+{
+  "without_clear": {
+    "written": 11,
+    "flushed": null,
+    "error": "No such file or directory",
+    "closed": true,
+    "content_ok": true
+  },
+  "with_clear": {
+    "written": 11,
+    "flushed": null,
+    "error": "No such file or directory",
+    "closed": true,
+    "content_ok": true
+  },
+  "seek_success": {
+    "written": 11,
+    "sought": true,
+    "closed": true,
+    "accepted": true,
+    "content_ok": true
+  },
+  "seek_full_failure": {
+    "written": 11,
+    "sought": null,
+    "closed": true,
+    "accepted": false,
+    "content_ok": null
+  }
+}

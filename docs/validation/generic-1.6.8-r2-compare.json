@@ -1,0 +1,116 @@
+{
+  "edition": "full",
+  "memory_mib": 192,
+  "batches_per_version": 3,
+  "calls_per_batch": 25,
+  "clean_install": {
+    "baseline": {
+      "package": "luci-app-dvram-cleaner-1.6.7-r1.apk",
+      "apk_bytes": 17966,
+      "overlay_delta_kib": 207,
+      "apk_db_delta_kib": 146
+    },
+    "candidate": {
+      "package": "luci-app-dvram-cleaner-1.6.8-r2.apk",
+      "apk_bytes": 18289,
+      "overlay_delta_kib": 208,
+      "apk_db_delta_kib": 146
+    }
+  },
+  "rpc_methods": {
+    "baseline": "status_devices",
+    "candidate": "status_devices"
+  },
+  "without_zram": {
+    "baseline": {
+      "median_cpu_us": 179,
+      "median_wall_us": 249,
+      "max_rss_kib": 128,
+      "batches": [
+        {
+          "CPU_US": 180,
+          "WALL_US": 254,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 179,
+          "WALL_US": 249,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 160,
+          "WALL_US": 212,
+          "PEAK_KIB": 128
+        }
+      ]
+    },
+    "candidate": {
+      "median_cpu_us": 205,
+      "median_wall_us": 307,
+      "max_rss_kib": 128,
+      "batches": [
+        {
+          "CPU_US": 157,
+          "WALL_US": 224,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 277,
+          "WALL_US": 613,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 205,
+          "WALL_US": 307,
+          "PEAK_KIB": 128
+        }
+      ]
+    }
+  },
+  "with_zram": {
+    "baseline": {
+      "median_cpu_us": 321,
+      "median_wall_us": 425,
+      "max_rss_kib": 136,
+      "batches": [
+        {
+          "CPU_US": 262,
+          "WALL_US": 347,
+          "PEAK_KIB": 136
+        },
+        {
+          "CPU_US": 321,
+          "WALL_US": 425,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 322,
+          "WALL_US": 513,
+          "PEAK_KIB": 128
+        }
+      ]
+    },
+    "candidate": {
+      "median_cpu_us": 427,
+      "median_wall_us": 588,
+      "max_rss_kib": 128,
+      "batches": [
+        {
+          "CPU_US": 427,
+          "WALL_US": 588,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 508,
+          "WALL_US": 712,
+          "PEAK_KIB": 128
+        },
+        {
+          "CPU_US": 322,
+          "WALL_US": 408,
+          "PEAK_KIB": 128
+        }
+      ]
+    }
+  }
+}

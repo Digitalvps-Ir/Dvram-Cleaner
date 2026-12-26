@@ -1,0 +1,153 @@
+{
+  "scope": "Disposable x86_64 OpenWrt VM; not X28 vendor kernel timing acceptance",
+  "passed": true,
+  "fixture": "8 MiB patterned anonymous data, LZO in VM only; physical X28 LZ4 untouched",
+  "kernel": "root@OpenWrt:~# printf '\\n'; uname -r; printf '\\n%s=%s\\n' '__DV_TEST_3__' \"$?\" \n\n6.12.112\n",
+  "vm_vendor_path_adapter": "root@OpenWrt:~# printf '\\n'; test -x /bin/mktemp || { /bin/busybox mktemp --help\n >/dev/null 2>&1 && ln -s /bin/busybox /bin/mktemp; }; ls -l /bin/mktemp; printf\n '\\n%s=%s\\n' '__DV_TEST_6__' \"$?\" \n\nlrwxrwxrwx    1 root     root             7 Oct 17 21:45 \u001b[1;36m/bin/mktemp\u001b[m -> \u001b[1;32mbusybox\u001b[m\n",
+  "module_install": "root@OpenWrt:~# printf '\\n'; apk --keys-dir /tmp/official-keys --repositories-fi\nle /dev/null --repository /tmp/z/packages.adb --no-network add --no-scripts kmod\n-zram && modprobe zram; printf '\\n%s=%s\\n' '__DV_TEST_26__' \"$?\" \n\n(1/3) Installing kmod-crypto-acompress (6.12.112-r1)\n\u001b7  0%                                             \u001b8\u001b[0K\u001b7  2%                                             \u001b8\u001b[0K(2/3) Installing kmod-lib-lzo (6.12.112-r1)\n\u001b7  2%                                             \u001b8\u001b[0K\u001b7 30% #############                               \u001b8\u001b[0K\u001b7 34% ##############                              \u001b8\u001b[0K(3/3) Installing kmod-zram (6.12.112-r1)\n\u001b7 34% ##############                              \u001b8\u001b[0K\u001b7 62% ###########################                 \u001b8\u001b[0K\u001b7 71% ###############################             \u001b8\u001b[0K\u001b7100% ############################################\u001b8\u001b[0K\u001b7[syncing disks...]\u001b8\u001b[0KOK: 19.4 MiB in 185 packages\n",
+  "settings": {
+    "ok": true,
+    "code": "settings_saved"
+  },
+  "start": {
+    "ok": true,
+    "code": "zram_start"
+  },
+  "stop_empty_before_fixture": {
+    "ok": true,
+    "code": "zram_stop"
+  },
+  "restart_for_fixture": {
+    "ok": true,
+    "code": "zram_start"
+  },
+  "populated": {
+    "ok": true,
+    "memory": {
+      "MemTotal": 622524,
+      "MemFree": 529608,
+      "MemAvailable": 523100,
+      "Buffers": 11916,
+      "Cached": 25044,
+      "SwapTotal": 65532,
+      "SwapFree": 57340,
+      "Dirty": 32,
+      "Shmem": 1436,
+      "SReclaimable": 5292
+    },
+    "counters": {
+      "pswpin": 0,
+      "pswpout": 2048,
+      "oom_kill": 0
+    },
+    "zram": {
+      "installed": true,
+      "boot": false,
+      "devices": [
+        {
+          "name": "zram0",
+          "active": true,
+          "swapUsedKiB": 8192,
+          "priority": 90,
+          "capacity": 67108864,
+          "original": 8392704,
+          "compressed": 290902,
+          "allocated": 348160,
+          "limit": 0,
+          "peak": 348160,
+          "samePages": 0,
+          "compactedPages": 0,
+          "freedPages": 16383,
+          "algorithm": "lzo",
+          "algorithms": "lzo-rle [lzo]"
+        }
+      ]
+    }
+  },
+  "stop_used": {
+    "ok": false,
+    "code": "swap_in_use"
+  },
+  "compact": [
+    {
+      "ok": true,
+      "code": "zram_compact"
+    }
+  ],
+  "reclaim": [
+    {
+      "ok": true,
+      "code": "reclaimed",
+      "before": 523028,
+      "snapshot": {
+        "ok": true,
+        "memory": {
+          "MemTotal": 622524,
+          "MemFree": 529536,
+          "MemAvailable": 523028,
+          "Buffers": 11916,
+          "Cached": 25044,
+          "SwapTotal": 65532,
+          "SwapFree": 57340,
+          "Dirty": 32,
+          "Shmem": 1436,
+          "SReclaimable": 5292
+        },
+        "counters": {
+          "pswpin": 0,
+          "pswpout": 2048,
+          "oom_kill": 0
+        }
+      }
+    }
+  ],
+  "payload_data_intact": true,
+  "config_unchanged_after_actions": true,
+  "after": {
+    "ok": true,
+    "memory": {
+      "MemTotal": 622524,
+      "MemFree": 535756,
+      "MemAvailable": 528444,
+      "Buffers": 11916,
+      "Cached": 25060,
+      "SwapTotal": 65532,
+      "SwapFree": 65276,
+      "Dirty": 32,
+      "Shmem": 1452,
+      "SReclaimable": 3684
+    },
+    "counters": {
+      "pswpin": 2048,
+      "pswpout": 2048,
+      "oom_kill": 0
+    },
+    "zram": {
+      "installed": true,
+      "boot": false,
+      "devices": [
+        {
+          "name": "zram0",
+          "active": true,
+          "swapUsedKiB": 256,
+          "priority": 90,
+          "capacity": 67108864,
+          "original": 266240,
+          "compressed": 9150,
+          "allocated": 40960,
+          "limit": 0,
+          "peak": 348160,
+          "samePages": 0,
+          "compactedPages": 0,
+          "freedPages": 20159,
+          "algorithm": "lzo",
+          "algorithms": "lzo-rle [lzo]"
+        }
+      ]
+    }
+  },
+  "stop_after_fixture": {
+    "ok": false,
+    "code": "swap_in_use"
+  }
+}

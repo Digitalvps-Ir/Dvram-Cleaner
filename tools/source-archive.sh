@@ -17,8 +17,10 @@ trap 'exit 1' HUP INT TERM
 
 tar -C "$root" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
 	--transform="s,^\./,Dvram-Cleaner-$version/," --exclude='./docs/screenshots' \
-	--exclude='*/__pycache__' --exclude='*.fa.md' -cf "$work/source.tar" \
-	./.gitattributes ./COPYING ./README.md ./CHANGELOG.md \
-	./build.sh ./luci-app-dvram-cleaner ./profiles ./tools ./tests ./docs
+	--exclude='*/__pycache__' --exclude='*.pyc' --exclude='*/stage' \
+	--exclude='*/helper-input.uc' --exclude='*/helper-renamed.uc' \
+	--exclude='*/layout.min.css' --exclude='*/view.min.js' -cf "$work/source.tar" \
+	./.gitattributes ./COPYING ./README.md ./README.fa.md ./CHANGELOG.md \
+	./build.sh ./luci-app-dvram-cleaner ./profiles ./tools ./tests ./docs ./ports ./labs
 xz -T1 -9e --check=crc32 --stdout "$work/source.tar" > "$work/source.tar.xz"
 mv -- "$work/source.tar.xz" "$output"

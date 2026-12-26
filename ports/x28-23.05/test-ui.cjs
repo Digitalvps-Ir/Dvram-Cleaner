@@ -1,0 +1,40 @@
+const fs=require('fs'), assert=require('assert/strict');
+let response={ok:true};
+const calls=[];
+function E(tag,attrs={},children=[]){return {tag,attrs,children,value:attrs.value??'',events:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,f){this.events[k]=f},appendChild(n){this.children=[].concat(this.children,n)}}}
+const code=fs.readFileSync(__dirname+'/source/luci-app-dvram-cleaner/htdocs/luci-static/resources/view/dvram-cleaner.js','utf8');
+const view=new Function('view','rpc','ui','dom','E','window','document',code)({extend:x=>x},{declare:spec=>async()=>{calls.push(spec.method);return response;}},{},{content:(el,children)=>el.children=children},E,{}, {hidden:false});
+function flatten(n){return n==null?[]:Array.isArray(n)?n.flatMap(flatten):typeof n==='object'?[n,...flatten(n.children)]:[n]}
+const text=n=>flatten(n).filter(x=>typeof x==='string').join(' ');
+const context={...view,dashboardState:{ok:true,memory:{MemTotal:1000,MemAvailable:500,Cached:100,Shmem:0,Dirty:0,SReclaimable:20},memoryPSI:0.1,ioPSI:0},dashboardAllowed:true,dashboardAction:(label,description,invoke)=>({...E('button',{},label),invoke})};
+assert(text(context.dashboardCachePanel()).includes('Memory pressure detected.'));
+assert(!text(context.dashboardCachePanel()).includes('Low available RAM.'));
+context.dashboardState.memoryPSI=null;
+assert(text(context.dashboardCachePanel()).includes('Memory pressure is unknown.'));
+context.dashboardState.memory.MemAvailable=50;
+assert(text(context.dashboardCachePanel()).includes('Low available RAM.'));
+async function form(){const panel=context.dashboardZramSettings({size:'128',algorithm:'lz4',priority:'100'},{algorithms:'lzo [lz4]'});panel.open=true;await panel.events.toggle();return panel}
+function field(panel,name){return flatten(panel).find(n=>n.attrs?.['aria-label']===name)}
+(async()=>{
+ let panel=await form();const size=field(panel,'Capacity (MiB)');size.value='129';size.events.input();assert(context.dashboardDraft.dirty);
+ panel=await form();assert.equal(field(panel,'Capacity (MiB)').value,'129');
+ assert(text(panel).includes('Unsaved changes retained'));
+ context.dashboardSelected=3;context.dashboardPaintPanel=()=>{};context.dashboardUpdate=()=>{};context.dashboardSelect(1);assert(context.dashboardDraft.dirty);
+ panel=await form();assert.equal(field(panel,'Capacity (MiB)').value,'129');
+ const save=flatten(panel).find(n=>n.invoke);response={ok:false};await save.invoke();assert(context.dashboardDraft.dirty);
+ response={ok:true};await save.invoke();assert.equal(context.dashboardDraft,null);
+ console.log('PASS: Cache messages, draft restoration after repaint/tab, failed-save retention, successful-save reset');
+ const root={isConnected:true,querySelectorAll:()=>[],setAttribute(){},removeAttribute(){}};
+ const runtime={...view,dashboardRoot:root,dashboardAllowed:true,dashboardPaint(){},dashboardPaintPanel(){},dashboardState:{ok:true,memory:{MemTotal:1000,MemAvailable:500}},dashboardSelected:0};
+ response={ok:true,memory:{MemTotal:1000,MemAvailable:500}};calls.length=0;
+ await runtime.dashboardUpdate();assert.deepEqual(calls,['status_overview']);
+ calls.length=0;response={...response,counters:{oom_kill:0}};
+ await runtime.dashboardSelect(1);assert.deepEqual(calls,['status_summary']);
+ runtime.dashboardState.zram={boot:false};runtime.dashboardZramOpen=true;
+ for(const code of ['settings_saved','zram_enable','zram_disable']){
+  calls.length=0;await runtime.dashboardUpdate(async()=>({ok:true,code}));assert.deepEqual(calls,[]);
+ }
+ assert.equal(runtime.dashboardState.zram.boot,false);
+ calls.length=0;await runtime.dashboardUpdate(async()=>({ok:false,code:'zram_start_incomplete'}));assert.deepEqual(calls,['status_devices']);
+ console.log('PASS: lightweight overview, lazy Memory counters, no redundant reads after confirmed settings/boot writes, partial failures still refresh');
+})().catch(e=>{console.error(e);process.exitCode=1});
