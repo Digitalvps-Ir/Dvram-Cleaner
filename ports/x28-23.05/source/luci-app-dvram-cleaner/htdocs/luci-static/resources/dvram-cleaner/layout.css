@@ -296,20 +296,43 @@
 }
 
 #dvram-cleaner .dvram-info {
-	font: italic 600 14px Georgia, serif;
-	border: 1px solid currentColor;
-	border-radius: 50%;
-	background: transparent;
-	color: var(--dv-muted);
-	margin-inline-start: 5px;
-	padding: 0;
-	box-sizing: border-box;
-	width: 24px;
-	height: 24px;
-	line-height: 1;
-	vertical-align: middle;
-	cursor: pointer;
+ all: unset;
+ display: inline-grid;
+ place-items: center;
+ position: relative;
+ box-sizing: border-box;
+ width: 26px;
+ height: 26px;
+ vertical-align: middle;
+ color: var(--dv-muted);
+ font: 600 11px/1 system-ui, sans-serif;
+ text-transform: none;
+ letter-spacing: normal;
+ border-radius: 50%;
+ cursor: pointer;
 }
+#dvram-cleaner .dvram-info::before {
+ content: "";
+ position: absolute;
+ inset: 5px;
+ border: 1px solid currentColor;
+ border-radius: 50%;
+ opacity: .7;
+ pointer-events: none;
+}
+#dvram-cleaner .dvram-overview > :is(.dvram-caption,.alert-message) {
+ margin: 0 var(--pad) var(--dv-gap);
+ line-height: 1.5;
+}
+#dvram-cleaner .dvram-caption { font-size: 13px; }
+#dvram-cleaner .dvram-controls + :is(.alert-message,.dvram-action-note) {
+ margin: 12px 0 0;
+ line-height: 1.5;
+}
+#dvram-cleaner .dvram-facts > div { align-items: center; }
+#dvram-cleaner .dvram-facts dd { white-space: nowrap; }
+#dvram-cleaner .dvram-swap { gap: 8px; }
+#dvram-cleaner .dvram-swap > span { white-space: nowrap; }
 #dvram-cleaner .dvram-info:is(:hover, :focus-visible, [aria-expanded=true]) { color: var(--dv-focus); }
 .dvram-help {
 	grid-column: 1/-1;
@@ -346,12 +369,15 @@
 	#dvram-cleaner .dvram-tabs { width: 100%; box-sizing: border-box; }
 	#dvram-cleaner :is(.dvram-toolbar, .dvram-pair, .dvram-status) .cbi-button { width: 100%; }
 	#dvram-cleaner .dvram-settings { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-	#dvram-cleaner .dvram-info { width: 44px; height: 44px; min-block-size: 44px; }
+	#dvram-cleaner .dvram-overview { --pad: 16px; }
+	#dvram-cleaner .dvram-reading { gap: 10px; }
 	#dvram-cleaner .dvram-field :is(input,select) { font-size: 16px; min-height: 44px !important; }
 	#dvram-cleaner .dvram-stat { padding: 10px; }
 	#dvram-cleaner .dvram-status { align-items: stretch; flex-direction: column; }
 	#dvram-cleaner .dvram-status .dvram-state { align-self: start; }
 }
 @media (max-width: 374px) {
+	#dvram-cleaner .dvram-swap :is(h3,span) { font-size: 12px; }
+	#dvram-cleaner .dvram-gauge { inline-size: 66px; }
 	#dvram-cleaner .dvram-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
