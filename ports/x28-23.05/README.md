@@ -4,7 +4,7 @@ This Full application targets a ZLT X28 running vendor OpenWrt 23.05.5, Linux 4.
 
 `source/` preserves the readable C, ucode, UI, ACL and menu sources. `source/zram.init` is the optional 32-2 service adapter. It delegates to the same guarded backend; it is not a separate unguarded swapoff script.
 
-[Carbon UI previews and field report](../../docs/X28-R10.fa.md)
+[1.6.7-11 benchmarks](../../docs/X28-R11.fa.md) · [Carbon UI previews and field report](../../docs/X28-R10.fa.md)
 
 Reclaim and Compact check the vendor soc_max sensor before and after the traffic gate. Missing or invalid readings and temperatures at or above 85 °C block the operation. Overview adds no sensor polling.
 
