@@ -16,6 +16,8 @@
 
 </div>
 
+[Optional X28 command-line tools and host monitor](ports/x28-23.05/targeted/README.md)
+
 ---
 
 ## Less background work. More deliberate control.
