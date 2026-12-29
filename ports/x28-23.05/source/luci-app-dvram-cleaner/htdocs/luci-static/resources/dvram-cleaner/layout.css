@@ -219,9 +219,7 @@
 	padding: var(--dv-gap) var(--pad);
 	border-block-start: 1px solid var(--dv-line);
 	background: var(--v-surface-2, #8881);
-	border-radius: inherit;
-	border-start-start-radius: 0;
-	border-start-end-radius: 0;
+	border-radius: 0;
 }
 .dvram-swap h3 { white-space: nowrap; font-size: 14px; }
 
@@ -295,6 +293,8 @@
 	.dvram-device .dvram-device-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+#dvram-cleaner .dvram-tabs > .cbi-tab::after { display: none; }
+#dvram-cleaner .dvram-stat dt { text-wrap: balance; }
 #dvram-cleaner .dvram-info {
  all: unset;
  display: inline-grid;
@@ -321,7 +321,7 @@
  pointer-events: none;
 }
 #dvram-cleaner .dvram-overview > :is(.dvram-caption,.alert-message) {
- margin: 0 var(--pad) var(--dv-gap);
+ margin: 12px var(--pad) var(--dv-gap);
  line-height: 1.5;
 }
 #dvram-cleaner .dvram-caption { font-size: 13px; }
@@ -379,5 +379,5 @@
 @media (max-width: 374px) {
 	#dvram-cleaner .dvram-swap :is(h3,span) { font-size: 12px; }
 	#dvram-cleaner .dvram-gauge { inline-size: 66px; }
-	#dvram-cleaner .dvram-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	#dvram-cleaner .dvram-tabs a[role=tab] { font-size: 12px; padding-inline: 0; }
 }
