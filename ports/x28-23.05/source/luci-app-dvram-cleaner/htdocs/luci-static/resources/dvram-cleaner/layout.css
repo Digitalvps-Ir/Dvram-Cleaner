@@ -381,3 +381,7 @@
 	#dvram-cleaner .dvram-gauge { inline-size: 66px; }
 	#dvram-cleaner .dvram-tabs a[role=tab] { font-size: 12px; padding-inline: 0; }
 }
+
+.dvram-time { color: var(--dv-muted); font-size: 12px; margin-block: -6px 12px; }
+#dvram-cleaner .dvram-pair .dvram-controls { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.dvram-controls + small { display: block; margin-block-start: 8px; line-height: 1.5; color: var(--dv-muted); }

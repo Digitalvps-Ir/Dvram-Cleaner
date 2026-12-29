@@ -5,7 +5,7 @@
 			"ubus": {
 				"dvram-cleaner": [
 					"status",
-					"status_summary", "status_overview", "check", "status_devices", "status_settings"
+					"status_summary", "status_overview", "check", "traffic", "status_devices", "status_settings"
 				]
 			}
 		},

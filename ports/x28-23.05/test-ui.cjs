@@ -10,7 +10,9 @@ const context={...view,dashboardState:{ok:true,memory:{MemTotal:1000,MemAvailabl
 assert(text(context.dashboardCachePanel()).includes('Memory pressure detected.'));
 assert(!text(context.dashboardCachePanel()).includes('Low available RAM.'));
 context.dashboardState.memoryPSI=null;
-assert(text(context.dashboardCachePanel()).includes('Memory pressure is unknown.'));
+assert(text(context.dashboardCachePanel()).includes('10s PSI'));
+context.dashboardState.ioPSI=null;
+assert(text(context.dashboardCachePanel()).includes('PSI unavailable. Using RAM and swap counters.'));
 context.dashboardState.memory.MemAvailable=50;
 assert(text(context.dashboardCachePanel()).includes('Low available RAM.'));
 async function form(){const panel=context.dashboardZramSettings({size:'128',algorithm:'lz4',priority:'100'},{algorithms:'lzo [lz4]'});panel.open=true;await panel.events.toggle();return panel}
@@ -36,5 +38,21 @@ function field(panel,name){return flatten(panel).find(n=>n.attrs?.['aria-label']
  }
  assert.equal(runtime.dashboardState.zram.boot,false);
  calls.length=0;await runtime.dashboardUpdate(async()=>({ok:false,code:'zram_start_incomplete'}));assert.deepEqual(calls,['status_devices']);
+ runtime.dashboardSelected=2;runtime.dashboardZramOpen=false;calls.length=0;
+ await runtime.dashboardUpdate(null,'refresh');await runtime.dashboardUpdate(null,'refresh');
+ await runtime.dashboardUpdate(null,'check');await runtime.dashboardUpdate(null,'traffic');await runtime.dashboardUpdate(null,'traffic');
+ assert.deepEqual(calls,['status_overview','check','traffic']);
+ runtime.dashboardNext={};runtime.dashboardCounters={oom_kill:0,pswpout:1};
+ response={...response,counters:{oom_kill:0,pswpout:2},memoryPSI:null,ioPSI:null,wan:200,lan:400};
+ await runtime.dashboardUpdate(null,'traffic');
+ assert.equal(runtime.dashboardSignal,'pswpout');
+ assert.equal(runtime.dashboardNet.lan,400);
+ assert(text(runtime.dashboardCachePanel()).includes('Swap activity'));
+ assert(text(runtime.dashboardCachePanel()).includes('baseline'));
+ runtime.dashboardNext={};runtime.dashboardNet.time-=4000;
+ response={...response,wan:1048776,lan:1};
+ await runtime.dashboardUpdate(null,'traffic');
+ assert(text(runtime.dashboardCachePanel()).includes('WAN 1.0 MiB'));
+ assert(text(runtime.dashboardCachePanel()).includes('LAN baseline'));
  console.log('PASS: lightweight overview, lazy Memory counters, no redundant reads after confirmed settings/boot writes, partial failures still refresh');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -20,6 +20,7 @@ const statusSettings = method('status_settings');
 const summary = method('status_overview');
 const memorySummary = method('status_summary');
 const check = method('check');
+const traffic = method('traffic');
 const reclaim = method('reclaim', 'mode');
 const control = method('zram_action', 'action');
 const settings = method('zram_settings', 'size', 'algorithm', 'priority');
@@ -93,7 +94,7 @@ const tips = {
 	'Manual cache reclaim': 'Kernel decides how much.'
 };
 const hints = {
-	slab: 'Unused kernel metadata.',
+	slab: 'Kernel metadata only. File cache stays in use.',
 	files: 'Clean file data. May raise I/O.',
 	all: 'Both. Keeps pending writes.'
 };
@@ -266,6 +267,9 @@ return view.extend({
 				href: L.resource('dvram-cleaner/layout.css') }));
 		}
 		this.dashboardState = state;
+		this.dashboardTime = Date.now();
+		this.dashboardPrevious = this.dashboardSignal = this.dashboardNet = this.dashboardCounters = this.dashboardDelta = null;
+		this.dashboardNext = {};
 		this.dashboardZramOpen = false;
 		this.dashboardAllowed = L.hasViewPermission() === true;
 		this.dashboardSelected = 0;
@@ -286,12 +290,13 @@ return view.extend({
 			this.dashboardItems.map(item => E('li', { role: 'presentation' }, item.tab)));
 		this.dashboardFeedback = E('div', { 'aria-live': 'polite' });
 		this.dashboardEmpty = E('p', { class: 'alert-message warning' });
-		this.dashboardRefresh = button('Refresh', () => this.dashboardUpdate(), false, 'cbi-button-reload');
+		this.dashboardRefresh = button('Refresh', () => this.dashboardUpdate(null, 'refresh'), false, 'cbi-button-reload');
+		this.dashboardStamp = E('div', { class: 'dvram-time', 'aria-live': 'polite' });
 		this.dashboardMode = null;
 		this.dashboardRoot = E('div', { id: 'dvram-cleaner', class: 'dvram-shell', lang: 'en', dir: 'ltr'
 		}, [E('h2', {}, 'Dvram Cleaner'),
 			E('div', { class: 'dvram-toolbar' }, [this.dashboardTabs, this.dashboardRefresh]),
-			this.dashboardFeedback, this.dashboardEmpty,
+			this.dashboardStamp, this.dashboardFeedback, this.dashboardEmpty,
 			...this.dashboardItems.map(item => item.panel)]);
 		const root = this.dashboardRoot;
 		let active;
@@ -340,6 +345,8 @@ return view.extend({
 	dashboardPaint() {
 		const ready = !!this.dashboardState?.ok;
 		this.dashboardRefresh.disabled = !!this.dashboardBusy;
+		this.dashboardStamp.textContent = ready ? 'Updated ' + new Date(this.dashboardTime).toLocaleTimeString('en-GB') +
+			(Number.isFinite(this.dashboardDelta) ? ' · RAM change ' + (this.dashboardDelta > 0 ? '+' : '') + mib(this.dashboardDelta) : '') : '';
 		this.dashboardTabs.hidden = !ready;
 		this.dashboardEmpty.hidden = ready;
 		if (!ready)
@@ -366,7 +373,7 @@ return view.extend({
 	},
 
 	dashboardSelect(index) {
-		if (this.dashboardSelected === index)
+		if (this.dashboardBusy || this.dashboardSelected === index)
 			return;
 		this.dashboardSelected = index;
 		this.dashboardZramOpen = false;
@@ -391,9 +398,18 @@ return view.extend({
 		this.dashboardItems[next].tab.focus();
 	},
 
-	async dashboardUpdate(action) {
+	async dashboardUpdate(action, read) {
 		if (this.dashboardBusy || document.hidden || !this.dashboardRoot.isConnected || (action && !this.dashboardAllowed))
 			return;
+		if (read) {
+			const now = performance.now(), key = read + this.dashboardSelected;
+			this.dashboardNext ??= {};
+			if (now < this.dashboardNext[key]) {
+				if (this.dashboardStamp) this.dashboardStamp.textContent = 'Last ' + new Date(this.dashboardTime).toLocaleTimeString('en-GB') + ' · Retry in ' + Math.ceil((this.dashboardNext[key] - now) / 1000) + ' s';
+				return;
+			}
+			this.dashboardNext[key] = now + (read === 'traffic' ? 3000 : 800);
+		}
 		this.dashboardBusy = true;
 		this.dashboardNotice = null;
 		this.dashboardRoot.setAttribute('aria-busy', 'true');
@@ -424,10 +440,24 @@ return view.extend({
 			}
 		}
 		try {
-			if (snapshot !== this.dashboardState && this.dashboardState?.traffic != null) this.dashboardSample = this.dashboardState;
-			this.dashboardState = document.hidden || !this.dashboardRoot.isConnected ? undefined
-				: snapshot ?? await (this.dashboardZramOpen ? status() : this.dashboardSelected === 2 ? check()
-					: this.dashboardSelected === 1 ? memorySummary() : summary());
+			const old = this.dashboardState;
+			const next = document.hidden || !this.dashboardRoot.isConnected ? undefined :
+				snapshot ?? await (read === 'traffic' ? traffic() : read === 'check' ? check() :
+					this.dashboardZramOpen ? status() : this.dashboardSelected === 1 ? memorySummary() : summary());
+			if (next?.ok && next !== old) {
+				this.dashboardTime = Date.now();
+				this.dashboardDelta = next.memory?.MemAvailable - old?.memory?.MemAvailable;
+				if (read === 'traffic') {
+					this.dashboardPrevious = this.dashboardNet;
+					this.dashboardNet = { wan: next.wan, lan: next.lan, time: this.dashboardTime };
+				}
+				if (next.counters) {
+					const prev = this.dashboardCounters;
+					this.dashboardSignal = ['oom_kill','pswpout','pswpin'].find(k => next.counters[k] > prev?.[k]);
+					this.dashboardCounters = next.counters;
+				}
+			}
+			this.dashboardState = next;
 		}
 		catch {
 			this.dashboardState = null;
@@ -464,39 +494,47 @@ return view.extend({
 			['files', 'File cache only'],
 			['all', 'File cache and reclaimable slab']
 		], 'Cache type');
-		const { memory: m, memoryPSI, ioPSI, traffic } = this.dashboardState;
+		const { memory: m, memoryPSI, ioPSI } = this.dashboardState;
 		const last = this.dashboardLast;
 		const clean = Math.max(0, m.Cached - m.Shmem - m.Dirty);
 		const availablePct = m.MemTotal > 0 && Number.isFinite(m.MemAvailable)
-			? Math.round(100 * m.MemAvailable / m.MemTotal) : null;
+			? Math.floor(100 * m.MemAvailable / m.MemTotal) : null;
 		const caption = [];
 		if (last && m !== last)
 			caption.push('Cache Δ since reclaim: ' + mib(m.Cached - last.Cached));
-		if (memoryPSI == null && ioPSI == null && traffic == null)
-			caption.push('Refresh for PSI and traffic.');
-		else {
-			caption.push('10s PSI (%) · RAM ' + (memoryPSI ?? unavailable) + ' · I/O ' + (ioPSI ?? unavailable));
-			const previous = this.dashboardSample;
-			if (traffic != null && previous && traffic >= previous.traffic && m !== previous.memory)
-				caption.push('Interface totals Δ: ' + mib(traffic - previous.traffic, 1048576));
-			else if (traffic != null)
-				caption.push('Refresh for traffic delta.');
+		const checked = 'memoryPSI' in this.dashboardState;
+		if (checked) {
+			caption.push(memoryPSI == null && ioPSI == null ? 'PSI unavailable. Using RAM and swap counters.' :
+				'10s PSI (%) · RAM ' + (memoryPSI ?? unavailable) + ' · I/O ' + (ioPSI ?? unavailable));
+			if (this.dashboardSignal)
+				caption.push(this.dashboardSignal === 'oom_kill' ? 'New OOM kill since last counter sample.' : 'Swap activity since last counter sample.');
+		}
+		const net = this.dashboardNet, prev = this.dashboardPrevious;
+		if (net) {
+			const seconds = prev && (net.time - prev.time) / 1000;
+			const values = ['wan','lan'].map(k => k.toUpperCase() + ' ' + (net[k] == null ? unavailable :
+				seconds > 0 && net[k] >= prev[k] ? mib(net[k] - prev[k], 1048576) : 'baseline'));
+			caption.push(new Date(net.time).toLocaleTimeString('en-GB') + ' · ' + values.join(' · ') +
+				(seconds > 0 ? ' / ' + seconds.toFixed(1) + ' s' : ' · Sample again for changes.'));
 		}
 		return E('div', { class: 'dvram-pair' }, [
 			section('Cache snapshot', [
 				facts(m.MemTotal, [['Page cache', m.Cached], ['Reclaimable slab', m.SReclaimable], ['Dirty data', m.Dirty]]),
-				E('p', { class: 'dvram-caption' }, 'Est. clean file cache: ' + mib(clean)),
+				E('p', { class: 'dvram-caption' }, 'Clean cache estimate: ' + mib(clean) + '. Slab excluded.'),
+				buttons([button('Advanced check', () => this.dashboardUpdate(null, 'check')),
+					button('Sample traffic', () => this.dashboardUpdate(null, 'traffic'))]),
+				E('small', {}, 'Check reads memory counters. Traffic reads WAN and LAN separately and may briefly raise CPU use.'),
 				...caption.map(t => E('p', { class: 'dvram-caption' }, t))
 			]),
 			section('Manual cache reclaim', [
 				field('Cache type', mode),
 				E('p', { class: 'dvram-action-note' }, ioPSI > 0 ? 'I/O busy. Try later.' :
-					availablePct != null && availablePct >= 10 && memoryPSI != null && !(memoryPSI > 0)
+					availablePct != null && availablePct >= 10 && memoryPSI === 0
 						? 'Available RAM ' + availablePct + '%. Reclaim is usually unnecessary; later reads may refill cache.'
 						: availablePct != null && availablePct < 10
 							? 'Low available RAM. Wait for idle traffic before reclaim.'
 							: memoryPSI > 0 ? 'Memory pressure detected. Wait for the system to settle.'
-								: 'Memory pressure is unknown. Reclaim may increase I/O.'),
+								: checked ? 'Available RAM ' + (availablePct ?? unavailable) + '%. This is not a pressure reading.' : 'Refresh reads RAM only. Reclaim may increase I/O.'),
 				this.dashboardAction('Reclaim cache', 'Run a one-time cache reclaim? This may increase I/O.',
 					() => reclaim(mode.value), ioPSI > 0, 'cbi-button-action important', 'cbi-button-negative important')
 			])

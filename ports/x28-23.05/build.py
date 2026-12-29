@@ -8,7 +8,8 @@ if not modules or not jsmin:
  raise SystemExit('Set DVRAM_JS_MODULES to node_modules containing terser/esbuild and DVRAM_JSMIN to the LuCI jsmin executable. See README.md.')
 def run(args,**kw): return subprocess.run(list(map(str,args)),check=True,**kw)
 stage.mkdir(exist_ok=True)
-(stage/'www/luci-static/resources/view/dvram-cleaner-1677.js').unlink(missing_ok=True)
+for rev in ('1677','1679','16710'):
+ (stage/f'www/luci-static/resources/view/dvram-cleaner-{rev}.js').unlink(missing_ok=True)
 shutil.copytree(s/'luci-app-dvram-cleaner/root',stage,dirs_exist_ok=True)
 shutil.copytree(s/'luci-app-dvram-cleaner/htdocs',stage/'www',dirs_exist_ok=True)
 helper=(stage/'usr/libexec/rpcd/dvram-cleaner').read_text()
@@ -19,7 +20,7 @@ helper=helper.replace("if (ARGV[0] == 'list')\n\tresult = methods;\nelse if (ARG
 start=helper.index('// Sample on explicit request only.')
 end=helper.index('// END FULL',start)
 helper=helper[:start]+helper[end:]
-for line in ["\tcase 'compact': result = mutate(function(args) { return zram_action({ action: 'compact' }); }); break;", "\tcase 'check': result = check(); break;", "\tcase 'status_summary': result = status(false); break;", "\tcase 'status_overview': result = status(false); break;"]:
+for line in ["\tcase 'compact': result = mutate(function(args) { return zram_action({ action: 'compact' }); }); break;", "\tcase 'check': result = check(); break;", "\tcase 'traffic': result = check(true); break;", "\tcase 'status_summary': result = status(false); break;", "\tcase 'status_overview': result = status(false); break;"]:
  assert helper.count(line)==1;helper=helper.replace(line,'')
 (r/'helper-input.uc').write_text(helper.split('\n',1)[1])
 run(['node',r/'minify.cjs',modules,'ucode',r/'helper-input.uc',r/'helper-renamed.uc'])
@@ -34,10 +35,10 @@ view=stage/'www/luci-static/resources/view/dvram-cleaner.js'
 run(['node',r/'minify.cjs',modules,'view',view,r/'view.min.js']);view.write_bytes((r/'view.min.js').read_bytes())
 # Keep the public route and name; version only this package's asset URL so
 # ordinary reloads cannot reuse an old LuCI view from the browser disk cache.
-view.rename(view.with_name('dvram-cleaner-1679.js'))
+view.rename(view.with_name('dvram-cleaner-16710.js'))
 menu=stage/'usr/share/luci/menu.d/luci-app-dvram-cleaner.json'
 descriptor=json.loads(menu.read_text())
-descriptor['admin/services/dvram-cleaner']['action']['path']='dvram-cleaner-1679'
+descriptor['admin/services/dvram-cleaner']['action']['path']='dvram-cleaner-16710'
 menu.write_text(json.dumps(descriptor,separators=(',',':')))
 worker=stage/'usr/libexec/rpcd/dvram-cleaner'
 run(['clang','--target=aarch64-linux-gnu','--gcc-toolchain=/usr','-fuse-ld=bfd','-mcmodel=tiny','-nostdlib','-Oz','-fvisibility=hidden','-fPIE','-pie','-ffreestanding','-fstack-protector-strong','-mstack-protector-guard=global','-fno-unwind-tables','-fno-asynchronous-unwind-tables','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wl,--no-dynamic-linker,--build-id=none,-z,noexecstack,-z,noseparate-code,-z,relro,-z,now,-z,max-page-size=4096,-T,'+str(s/'tools/full.ld'),s/'tools/full.c','-o',worker])
@@ -71,7 +72,7 @@ files=[]
 for p in sorted(stage.rglob('*')):
  if p.is_file():
   n=p.relative_to(stage).as_posix();files.append((n,p.read_bytes(),0o755 if n.startswith('usr/libexec/rpcd/') else 0o644))
-app=package('luci-app-dvram-cleaner','1.6.7-9','aarch64_generic',files,'Depends: luci-base, rpcd, ucode, ucode-mod-fs, ucode-mod-uci, uci\nDescription: On-demand Dvram Cleaner with shared zram guards\n')
+app=package('luci-app-dvram-cleaner','1.6.7-10','aarch64_generic',files,'Depends: luci-base, rpcd, ucode, ucode-mod-fs, ucode-mod-uci, uci\nDescription: On-demand Dvram Cleaner with shared zram guards\n')
 init=package('zram-swap-x28','32-2','all',[('etc/init.d/zram',(s/'zram.init').read_text().encode(),0o755)],'Depends: luci-app-dvram-cleaner (>= 1.6.7-6), busybox\nProvides: zram-swap\nConflicts: zram-swap\nDescription: X28 boot adapter using shared Dvram zram controls\n')
 (r/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in [app,init]))
 print(json.dumps({p.name:p.stat().st_size for p in [app,init]}))

@@ -74,9 +74,20 @@ with tempfile.TemporaryDirectory() as work:
  psi.write_text('some avg10=0.01 avg60=2.5\n')
  def check():
   return json.loads(subprocess.check_output([str(d/'worker'),'call','check']))
- assert check()==dict(ok=True,memory=dict(MemTotal=100,MemAvailable=45,Dirty=11),counters=dict(oom_kill=4,pswpin=1,pswpout=2),traffic=49,ioPSI=0.01,memoryPSI=None),check()
+ assert check()==dict(ok=True,memory=dict(MemTotal=100,MemAvailable=45,Dirty=11),counters=dict(oom_kill=4,pswpin=1,pswpout=2),ioPSI=0.01,memoryPSI=None),check()
  (d/'proc/net/dev').write_text(' eth0: 1 2\n')
- assert 'traffic' not in check()
+ def network():
+  return json.loads(subprocess.check_output([str(d/'worker'),'call','traffic'],timeout=3))
+ assert 'lan' not in network() and 'wan' not in network()
+ net=d/'proc/net/dev'
+ net.write_text('lo: 25 0 0 0 0 0 0 0 30\n br-lan: 12 0 0 0 0 0 0 0 37\nccmni1: 72 0 0 0 0 0 0 0 13\nra0: 40 0 0 0 0 0 0 0 56\n')
+ assert network()==dict(check(),wan=85,lan=49)
+ net.write_text('ccmni1: 1 2\n')
+ assert 'wan' not in network()
+ import os
+ net.unlink();os.mkfifo(net)
+ assert json.loads(subprocess.check_output([str(d/'worker'),'call','check'],timeout=2))['ok']
+ net.unlink()
  mem.write_text('MemTotal: 0 kB\nMemAvailable: 23 kB\n')
  assert check()==dict(ok=False,code='proc_unavailable')
  print('check fixture passed')
@@ -87,7 +98,7 @@ with tempfile.TemporaryDirectory() as work:
   result=subprocess.run([str(d/'worker'),*args],capture_output=True)
   assert result.returncode==1 and not result.stdout and target.read_text()=='xx'
  methods=json.loads(subprocess.check_output([str(d/'worker'),'list']))
- assert set(methods)=={'check','status_summary','status','status_devices','status_settings','status_overview','compact','reclaim','zram_action','zram_settings'}
+ assert set(methods)=={'check','traffic','status_summary','status','status_devices','status_settings','status_overview','compact','reclaim','zram_action','zram_settings'}
  print('dispatch allowlist passed')
 
  # Regression: empty swap, throttling and sensor errors must fail closed.

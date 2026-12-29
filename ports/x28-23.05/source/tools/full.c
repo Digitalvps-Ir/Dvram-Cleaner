@@ -94,6 +94,7 @@ static void psi(int x){
  number(x/100);emit(".");if(x%100<10)emit("0");number(x%100);
 }
 static U traffic(int all){
+ U wan=0,lan=0;unsigned seen=0;
  struct input f;f.lo=f.hi=0;f.fd=file("/proc/net/dev",O_RDONLY);
  if(f.fd<0)return ~0UL;
  char s[512];int n,rows=0,bytes=0;U total=0;
@@ -104,14 +105,23 @@ static U traffic(int all){
   if(!p)continue;
   *p++=0;
   rows++;
-  if(!all&&same(space(s),"lo"))continue;
+  int scope=all?0:same(space(s),"ccmni1")?1:same(space(s),"br-lan")?2:0;
+  if(!all&&!scope)continue;
+  if(scope&seen)goto done;
+  seen|=scope;
   for(int i=0;i<(all?16:9);i++){
    U v;
    if(!decimal(&p,&v))goto done;
-   if(i==0||i==8)total+=v;
+   if(i==0||i==8){
+    if(scope==1)wan+=v;else if(scope==2)lan+=v;else total+=v;
+   }
   }
  }
- if(!n&&rows){finish(f.fd);return total;}
+ if(!n&&rows){
+  if(seen&1){emit(",\"wan\":");number(wan);}
+  if(seen&2){emit(",\"lan\":");number(lan);}
+  finish(f.fd);return total;
+ }
 done:
  finish(f.fd);return ~0UL;
 }
@@ -126,7 +136,7 @@ static int snapshot(int check,int detailed,int events){
  if(check){
   emit(",\"memoryPSI\":");psi(pressure("/proc/pressure/memory"));
   emit(",\"ioPSI\":");psi(pressure("/proc/pressure/io"));
-  U t=traffic(0);if(t!=~0UL){emit(",\"traffic\":");number(t);}
+  if(check==2)traffic(0);
  }
  if(detailed){
 #if !defined(LITE) && !defined(RESOURCES)
@@ -164,11 +174,12 @@ static int dispatch(long argc,char **argv){
 #else
 #define HELPER "/usr/libexec/dvram-cleaner.uc"
  if(argc==2&&same(argv[1],"list")){
-  emit("{\"status\":{},\"status_devices\":{},\"status_summary\":{},\"status_overview\":{},\"check\":{},\"status_settings\":{},\"reclaim\":{\"mode\":\"\"},\"compact\":{},\"zram_action\":{\"action\":\"\"},\"zram_settings\":{\"size\":\"\",\"algorithm\":\"\",\"priority\":\"\"}}");
+  emit("{\"status\":{},\"status_devices\":{},\"status_summary\":{},\"status_overview\":{},\"check\":{},\"traffic\":{},\"status_settings\":{},\"reclaim\":{\"mode\":\"\"},\"compact\":{},\"zram_action\":{\"action\":\"\"},\"zram_settings\":{\"size\":\"\",\"algorithm\":\"\",\"priority\":\"\"}}");
   return 0;
  }
  if(argc!=3||!same(argv[1],"call"))return 1;
  char *m=argv[2];
+ if(same(m,"traffic"))return memory(2,0);
  if(same(m,"status_overview"))return snapshot(0,0,0);
  if(same(m,"status_summary")||same(m,"check"))return memory(*m=='c',0);
  if(same(m,"status_devices")){

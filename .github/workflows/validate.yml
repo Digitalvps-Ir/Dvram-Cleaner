@@ -52,7 +52,7 @@ jobs:
           python3 build.py
           sha256sum -c SHA256SUMS
           grep -q thermal_busy stage/usr/libexec/dvram-cleaner.uc
-          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-1679.js
+          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16710.js
       - name: Build standalone memory probe
         run: |
           aarch64-linux-gnu-gcc -I source/tools -nostdlib -static -ffreestanding -fno-stack-protector -Os -Wl,--build-id=none,-z,noexecstack -s source/tests/peak-x28.c -o peak-x28

@@ -17,6 +17,7 @@ methods.status_summary = {};
 methods.status_overview = {};
 methods.status_devices = {};
 methods.check = {};
+methods.traffic = {};
 methods.status_settings = {};
 methods.compact = {};
 methods.zram_action = { action: '' };
@@ -176,23 +177,22 @@ function status(detailed) {
 
 // FULL
 // Sample on explicit request only. Do not retain interface details or start a timer.
-function check() {
+function check(network) {
 	const result = status(false);
 	for (let key in ['memory', 'io'])
 		result[key + 'PSI'] = match(fs.readfile('/proc/pressure/' + key, 128), /^some avg10=([0-9.]+)/)?.[1];
+	if (!network) return result;
 	const net = fs.readfile('/proc/net/dev', 16385);
 	if (net && length(net) <= 16384) {
-		let bytes = 0;
 		for (let line in split(net, '\n')) {
 			const i = index(line, ':');
-			if (i < 0 || trim(substr(line, 0, i)) == 'lo')
-				continue;
+			if (i < 0) continue;
+			const name = trim(substr(line, 0, i));
+			if (name != 'ccmni1' && name != 'br-lan') continue;
 			const row = fields(substr(line, i + 1));
-			if (length(row) < 16)
-				return result;
-			bytes += int(row[0]) + int(row[8]);
+			if (length(row) >= 16)
+				result[name == 'ccmni1' ? 'wan' : 'lan'] = int(row[0]) + int(row[8]);
 		}
-		result.traffic = bytes;
 	}
 	return result;
 }
@@ -535,6 +535,7 @@ else if (ARGV[0] == 'call') {
 	// FULL
 	case 'compact': result = mutate(function(args) { return zram_action({ action: 'compact' }); }); break;
 	case 'check': result = check(); break;
+	case 'traffic': result = check(true); break;
 	case 'status_summary': result = status(false); break;
 	case 'status_overview': result = status(false); break;
 	case 'zram_action': result = mutate(zram_action); break;
