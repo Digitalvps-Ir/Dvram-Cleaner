@@ -14,7 +14,7 @@ void enter(long *stack){
   K(exit,127,0,0,0);
  }
  int status=0;
- struct rusage ru={0};
+ struct rusage ru; /* wait4 populates the record on success. */
  int ok=pid>0&&K(wait4,pid,&status,0,&ru)==pid&&status==0;
  if(ok)ok=K(write,2,&ru,sizeof ru,0)==sizeof ru;
  K(exit,!ok,0,0,0);__builtin_unreachable();
