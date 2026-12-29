@@ -33,6 +33,7 @@ const messages = {
 	cache_unavailable: 'Cache control unavailable.',
 	cooldown_unavailable: 'Timer unavailable.',
 	traffic_busy: 'Traffic changed during the safety check. No action ran.',
+	thermal_busy: 'SoC at 85°C or above, or sensor unavailable. Try later.',
 	system_busy: 'CPU/RAM busy. Try later.',
 	io_busy: 'I/O busy. Try later.',
 	lock_failed: 'Lock unavailable.',
@@ -405,7 +406,7 @@ return view.extend({
 				let text = result?.code === 'cooldown'
 					? 'Retry in %s seconds.'.format(result.seconds)
 					: messages[result?.code] || 'Unknown result. Refresh before retrying.';
-				if (['traffic_busy','cooldown','compact_cooldown','swap_empty','io_busy','system_busy'].includes(result?.code)) snapshot = this.dashboardState;
+				if (['traffic_busy','cooldown','compact_cooldown','swap_empty','io_busy','system_busy','thermal_busy'].includes(result?.code)) snapshot = this.dashboardState;
 				if (result?.ok && result.code === 'settings_saved') snapshot = this.dashboardState;
 				if (result?.ok && ['zram_enable','zram_disable'].includes(result.code) && this.dashboardState?.zram) {
 					this.dashboardState.zram.boot = result.code === 'zram_enable';

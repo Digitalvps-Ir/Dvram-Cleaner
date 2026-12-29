@@ -13,6 +13,10 @@ with tempfile.TemporaryDirectory() as work:
   (d/name).write_text(text)
  subprocess.run(['gcc','-Os','-Wall','-Werror','-fvisibility=hidden','-nostdlib','-fPIE','-pie','-ffreestanding','-fstack-protector-strong','-mstack-protector-guard=global','-Wl,--no-dynamic-linker,--build-id=none,-T,tools/full.ld',str(d/'full.c'),'-o',str(d/'worker')],check=True)
  for name in ('var/lock','var/run','etc/init.d','dev','proc/pressure','sys/block/zram0'):(d/name).mkdir(parents=True)
+ zone=d/'sys/class/thermal/thermal_zone0'
+ zone.mkdir(parents=True)
+ (zone/'type').write_text('soc_max\n')
+ temp=zone/'temp';temp.write_text('80000\n')
  target=d/'sys/block/zram0/compact'
  def call(code):
   target.write_text('xx')
@@ -107,6 +111,16 @@ with tempfile.TemporaryDirectory() as work:
   path.write_text('malformed')
   call('system_busy')
   path.unlink()
+ temp.unlink()
+ call('thermal_busy')
+ for raw in ('85000\n','90000\n','-274000\n','0\n','81000x\n','80000','8\x00\n','18446744073709551617\n'):
+  temp.write_text(raw);call('thermal_busy')
+ temp.write_text('84999\n')
+ (zone/'type').write_text('md_4g\n');call('thermal_busy')
+ (zone/'type').write_text('soc_max\n')
+ assert not stamp.exists()
+ call('zram_compact')
+ temp.unlink()
  print('compact guard regressions passed')
  # A blocked vmstat source must never be touched by the lightweight overview.
  import os

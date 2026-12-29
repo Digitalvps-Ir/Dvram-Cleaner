@@ -34,10 +34,10 @@ view=stage/'www/luci-static/resources/view/dvram-cleaner.js'
 run(['node',r/'minify.cjs',modules,'view',view,r/'view.min.js']);view.write_bytes((r/'view.min.js').read_bytes())
 # Keep the public route and name; version only this package's asset URL so
 # ordinary reloads cannot reuse an old LuCI view from the browser disk cache.
-view.rename(view.with_name('dvram-cleaner-1677.js'))
+view.rename(view.with_name('dvram-cleaner-1679.js'))
 menu=stage/'usr/share/luci/menu.d/luci-app-dvram-cleaner.json'
 descriptor=json.loads(menu.read_text())
-descriptor['admin/services/dvram-cleaner']['action']['path']='dvram-cleaner-1677'
+descriptor['admin/services/dvram-cleaner']['action']['path']='dvram-cleaner-1679'
 menu.write_text(json.dumps(descriptor,separators=(',',':')))
 worker=stage/'usr/libexec/rpcd/dvram-cleaner'
 run(['clang','--target=aarch64-linux-gnu','--gcc-toolchain=/usr','-fuse-ld=bfd','-mcmodel=tiny','-nostdlib','-Oz','-fvisibility=hidden','-fPIE','-pie','-ffreestanding','-fstack-protector-strong','-mstack-protector-guard=global','-fno-unwind-tables','-fno-asynchronous-unwind-tables','-Wall','-Wextra','-Werror','-Wno-unused-function','-Wl,--no-dynamic-linker,--build-id=none,-z,noexecstack,-z,noseparate-code,-z,relro,-z,now,-z,max-page-size=4096,-T,'+str(s/'tools/full.ld'),s/'tools/full.c','-o',worker])
@@ -71,7 +71,7 @@ files=[]
 for p in sorted(stage.rglob('*')):
  if p.is_file():
   n=p.relative_to(stage).as_posix();files.append((n,p.read_bytes(),0o755 if n.startswith('usr/libexec/rpcd/') else 0o644))
-app=package('luci-app-dvram-cleaner','1.6.7-8','aarch64_generic',files,'Depends: luci-base, rpcd, ucode, ucode-mod-fs, ucode-mod-uci, uci\nDescription: On-demand Dvram Cleaner with shared zram guards\n')
+app=package('luci-app-dvram-cleaner','1.6.7-9','aarch64_generic',files,'Depends: luci-base, rpcd, ucode, ucode-mod-fs, ucode-mod-uci, uci\nDescription: On-demand Dvram Cleaner with shared zram guards\n')
 init=package('zram-swap-x28','32-2','all',[('etc/init.d/zram',(s/'zram.init').read_text().encode(),0o755)],'Depends: luci-app-dvram-cleaner (>= 1.6.7-6), busybox\nProvides: zram-swap\nConflicts: zram-swap\nDescription: X28 boot adapter using shared Dvram zram controls\n')
 (r/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in [app,init]))
 print(json.dumps({p.name:p.stat().st_size for p in [app,init]}))

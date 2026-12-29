@@ -19,6 +19,22 @@ static const char *compact_timer(void){
  int ok=!K(lseek,fd,0,SEEK_SET,0)&&K(write,fd,p,size,0)==size&&!K(ftruncate,fd,size,0,0);
  finish(fd);return ok?0:"cooldown_unavailable";
 }
+// X28P vendor kernel: zone 0 is soc_max, first passive trip is 85 C.
+// Only inspect on mutation. A missing or malformed sensor must not allow work.
+static int thermal_ok(void){
+ char b[16],*p=b;U temp;
+ int fd=file("/sys/class/thermal/thermal_zone0/type",O_RDONLY);
+ if(fd<0)return 0;
+ long n=K(read,fd,b,sizeof b,0);finish(fd);
+ if(n!=8)return 0;
+ b[n]=0;if(!same(b,"soc_max\n"))return 0;
+ fd=file("/sys/class/thermal/thermal_zone0/temp",O_RDONLY);
+ if(fd<0)return 0;
+ n=K(read,fd,b,sizeof b,0);finish(fd);
+ if(n<2||n>6||b[n-1]!='\n'||!digit(b[0]))return 0;
+ b[n-1]=0;
+ return decimal(&p,&temp)&&p==b+n-1&&temp>0&&temp<85000;
+}
 static const char *compact(void){
  struct stat st;
  long r=K(mkdirat,AT_FDCWD,"/var/lock",0755,0);
@@ -61,7 +77,9 @@ static const char *compact(void){
  int cpu=pressure("/proc/pressure/cpu"),ram=pressure("/proc/pressure/memory");
  if(cpu==-2||ram==-2||cpu>=1000||ram>=100)
   return "system_busy";
+ if(!thermal_ok())return "thermal_busy";
  if(!quiet())return "traffic_busy";
+ if(!thermal_ok())return "thermal_busy";
  const char *timer=compact_timer();if(timer)return timer;
  int fd=file("/sys/block/zram0/compact",O_WRONLY|O_NOFOLLOW);
  if(fd<0||K(write,fd,"1\n",2,0)!=2||finish(fd))return "zram_action_failed";
