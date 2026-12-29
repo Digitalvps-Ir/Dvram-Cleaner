@@ -8,7 +8,7 @@ if not modules or not jsmin:
  raise SystemExit('Set DVRAM_JS_MODULES to node_modules containing terser/esbuild and DVRAM_JSMIN to the LuCI jsmin executable. See README.md.')
 def run(args,**kw): return subprocess.run(list(map(str,args)),check=True,**kw)
 stage.mkdir(exist_ok=True)
-for rev in ('1677','1679','16710','16711'):
+for rev in ('1677','1679','16710','16711','16712'):
  (stage/f'www/luci-static/resources/view/dvram-cleaner-{rev}.js').unlink(missing_ok=True)
 shutil.copytree(s/'luci-app-dvram-cleaner/root',stage,dirs_exist_ok=True)
 shutil.copytree(s/'luci-app-dvram-cleaner/htdocs',stage/'www',dirs_exist_ok=True)
@@ -35,10 +35,10 @@ view=stage/'www/luci-static/resources/view/dvram-cleaner.js'
 run(['node',r/'minify.cjs',modules,'view',view,r/'view.min.js']);view.write_bytes((r/'view.min.js').read_bytes())
 # Keep the public route and name; version only this package's asset URL so
 # ordinary reloads cannot reuse an old LuCI view from the browser disk cache.
-view.rename(view.with_name('dvram-cleaner-16711.js'))
+view.rename(view.with_name('dvram-cleaner-16712.js'))
 menu=stage/'usr/share/luci/menu.d/luci-app-dvram-cleaner.json'
 descriptor=json.loads(menu.read_text())
-descriptor['admin/services/dvram-cleaner']['action']['path']='dvram-cleaner-16711'
+descriptor['admin/services/dvram-cleaner']['action']['path']='dvram-cleaner-16712'
 menu.write_text(json.dumps(descriptor,separators=(',',':')))
 acl=stage/'usr/share/rpcd/acl.d/luci-app-dvram-cleaner.json'
 acl.write_text(json.dumps(json.loads(acl.read_text()),separators=(',',':')))
@@ -82,7 +82,7 @@ files=[]
 for p in sorted(stage.rglob('*')):
  if p.is_file():
   n=p.relative_to(stage).as_posix();files.append((n,p.read_bytes(),0o755 if n.startswith('usr/libexec/rpcd/') else 0o644))
-app=package('luci-app-dvram-cleaner','1.6.7-11','aarch64_generic',files,'Depends: luci-base, rpcd, ucode, ucode-mod-fs, ucode-mod-uci, uci\nDescription: On-demand Dvram Cleaner with shared zram guards\n')
+app=package('luci-app-dvram-cleaner','1.6.7-12','aarch64_generic',files,'Depends: luci-base, rpcd, ucode, ucode-mod-fs, ucode-mod-uci, uci\nDescription: On-demand Dvram Cleaner with shared zram guards\n')
 init=package('zram-swap-x28','32-2','all',[('etc/init.d/zram',(s/'zram.init').read_text().encode(),0o755)],'Depends: luci-app-dvram-cleaner (>= 1.6.7-6), busybox\nProvides: zram-swap\nConflicts: zram-swap\nDescription: X28 boot adapter using shared Dvram zram controls\n')
 (r/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in [app,init]))
 print(json.dumps({p.name:p.stat().st_size for p in [app,init]}))

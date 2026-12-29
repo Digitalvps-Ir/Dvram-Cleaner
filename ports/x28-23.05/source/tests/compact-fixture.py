@@ -75,6 +75,9 @@ with tempfile.TemporaryDirectory() as work:
  def check():
   return json.loads(subprocess.check_output([str(d/'worker'),'call','check']))
  assert check()==dict(ok=True,memory=dict(MemTotal=100,MemAvailable=45,Dirty=11),counters=dict(oom_kill=4,pswpin=1,pswpout=2),ioPSI=0.01,memoryPSI=None),check()
+ vmfile=d/'proc/vmstat'
+ vmfile.write_text('pswpin 1\npswpout 2\nallocstall_movable 7\npgscan_direct_throttle 8\npgscan_direct 11\noom_kill 4\n')
+ assert check()['counters']==dict(oom_kill=4,pswpin=1,pswpout=2,allocstall_movable=7,pgscan_direct=11)
  (d/'proc/net/dev').write_text(' eth0: 1 2\n')
  def network():
   return json.loads(subprocess.check_output([str(d/'worker'),'call','traffic'],timeout=3))

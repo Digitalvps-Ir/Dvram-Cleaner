@@ -18,7 +18,7 @@ snapshot() {
     done
     # Reading the cellular interface counters costs tens of milliseconds on X28.
     grep -E '^(MemAvailable|MemFree|Cached|Shmem|SReclaimable|SUnreclaim|AnonPages|SwapFree):' /proc/meminfo
-    grep -E '^(pswpin|pswpout|oom_kill) ' /proc/vmstat
+    grep -E '^(pswpin|pswpout|oom_kill|pgscan_direct|allocstall_movable) ' /proc/vmstat
     if [ "$(cat /sys/class/thermal/thermal_zone0/type 2>/dev/null)" = soc_max ]; then
         printf 'soc_max_mC='
         cat /sys/class/thermal/thermal_zone0/temp
@@ -47,20 +47,32 @@ $4 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ && $4!=last {close_second();last=$4}
  else if(!pending) orphan++
  pending=0
 }
-/Command:AT[+]/ {
+# Match only the three periodic queries. Multiple copies of OK often appear.
+# Require a matching response field before counting OK. Never discard an error.
+/atcid\[/ && /Command:AT/ {
  if (waiting) unresolved++
- waiting=1
+ waiting=reply=confirmed=0
+ if (/Command:AT[+]COPS[?]/) waiting=1
+ if (/Command:AT[+]CESQ/) waiting=2
+ if (/Command:AT[+]CPMS[?]/) waiting=3
 }
-/: OK[[:space:]]*$/ && waiting {success++;waiting=0}
-/: (ERROR|[+]CM[ES] ERROR)/ && waiting {failed++;waiting=0}
-/FATAL Error in serail read:9/ {serial++;serial_now++}
+/atcid\[/ && waiting {
+ if ((waiting==1 && /[+]COPS:/) || (waiting==2 && /[+]CESQ:/) || (waiting==3 && /[+]CPMS:/)) reply=1
+ if (/: (ERROR|[+]CM[ES] ERROR)/) {failed++;waiting=0}
+ else if (reply && /: OK[[:space:]]*$/) {success++;waiting=0;confirmed=1}
+}
+/FATAL Error in serail read:9/ {
+ serial++;serial_now++
+ if (confirmed && /atcid\[/) after_ok++
+ confirmed=0
+}
 /invalide fd set/ {invalid++}
 /ql_ril_service|atcid/ && /crash loop|segfault|exited|terminated|respawn/ {exits++; print $4,"possible_service_event"}
 END {
  close_second()
  print "COPS=" cops+0,"CESQ=" cesq+0,"CPMS=" cpms+0,"LTE_indications=" lte+0,"serial_same_second_as_poll=" matched+0
  print "signal_indications=" signal+0,"after_lte=" after_lte+0,"after_signal=" after_signal+0,"no_prior_indication=" orphan+0,"unpaired_events=" unmatched+(pending>0)
- print "AT_OK=" success+0,"AT_error=" failed+0,"AT_unresolved=" unresolved+waiting
+ print "AT_OK=" success+0,"AT_error=" failed+0,"AT_unresolved=" unresolved+(waiting>0),"serial_after_OK=" after_ok+0,"serial_without_confirmed_OK=" serial-after_ok
  print "lines=" NR,"ril=" ril+0,"serial=" serial+0,"invalid_fd=" invalid+0,"possible_exits=" exits+0
  if (!NR) exit 3
 }'

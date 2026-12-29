@@ -171,7 +171,7 @@ function status(detailed) {
 	if (detailed)
 		result.zram = zram();
 	// END FULL
-	result.counters = counters('/proc/vmstat', /(^|\s)(oom_kill|pswpin|pswpout) ([0-9]+)/g);
+	result.counters = counters('/proc/vmstat', /(^|\s)(oom_kill|pswpin|pswpout|allocstall_movable|pgscan_direct) ([0-9]+)/g);
 	return result;
 }
 

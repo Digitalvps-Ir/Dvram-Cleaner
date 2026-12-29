@@ -20,6 +20,7 @@ jobs:
         run: |
           python3 tests/compact-fixture.py
           python3 tests/service-fixture.py
+      - run: python3 labs/x28/test-window.py
       - name: X28 UI request and draft regression checks
         run: node ports/x28-23.05/test-ui.cjs
   x28:
@@ -54,7 +55,7 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/expected"
           sha256sum -c SHA256SUMS
           grep -q thermal_busy stage/usr/libexec/dvram-cleaner.uc
-          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16711.js
+          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16712.js
       - name: Build standalone memory probe
         run: |
           aarch64-linux-gnu-gcc -I source/tools -nostdlib -static -ffreestanding -fno-stack-protector -Os -Wl,--build-id=none,-z,noexecstack -s source/tests/peak-x28.c -o peak-x28
