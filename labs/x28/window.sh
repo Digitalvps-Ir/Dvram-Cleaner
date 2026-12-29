@@ -11,20 +11,37 @@ command -v logread >/dev/null
 snapshot() {
     printf 'uptime='
     cut -d' ' -f1 /proc/uptime
-    for service in ql_ril_service atcid; do
+    for service in ql_ril_service atcid rpcd uhttpd; do
         for pid in $(pidof "$service" || true); do
             awk '{print $2,"pid=" $1,"start_ticks=" $22}' "/proc/$pid/stat" || true
         done
     done
-    awk '$1=="ccmni1:" || $1=="ra0:" {print $1,"RX=" $2,"TX=" $10,"rx_errors=" $4,"rx_drops=" $5}' /proc/net/dev
+    # Reading the cellular interface counters costs tens of milliseconds on X28.
+    grep -E '^(MemAvailable|MemFree|Cached|Shmem|SReclaimable|SUnreclaim|AnonPages|SwapFree):' /proc/meminfo
+    grep -E '^(pswpin|pswpout|oom_kill) ' /proc/vmstat
+    if [ "$(cat /sys/class/thermal/thermal_zone0/type 2>/dev/null)" = soc_max ]; then
+        printf 'soc_max_mC='
+        cat /sys/class/thermal/thermal_zone0/temp
+    fi
 }
 snapshot
 timeout "$duration" logread -f -l 1 | awk '
+function close_second() {
+ if (serial_now && serial_now==commands) matched+=serial_now
+ serial_now=commands=0
+}
+$4 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ && $4!=last {close_second();last=$4}
+/Command:AT[+]COPS[?]/ {cops++;commands++}
+/Command:AT[+]CESQ/ {cesq++;commands++}
+/Command:AT[+]CPMS[?]/ {cpms++;commands++}
+/RIL_NW_LTE_THROUGHPUT_IND/ {lte++}
 /read_total_len invalided: -1/ {ril++}
-/FATAL Error in serail read:9/ {serial++}
+/FATAL Error in serail read:9/ {serial++;serial_now++}
 /invalide fd set/ {invalid++}
 /ql_ril_service|atcid/ && /crash loop|segfault|exited|terminated|respawn/ {exits++; print $4,"possible_service_event"}
 END {
+ close_second()
+ print "COPS=" cops+0,"CESQ=" cesq+0,"CPMS=" cpms+0,"LTE_indications=" lte+0,"serial_same_second_as_poll=" matched+0
  print "lines=" NR,"ril=" ril+0,"serial=" serial+0,"invalid_fd=" invalid+0,"possible_exits=" exits+0
  if (!NR) exit 3
 }'

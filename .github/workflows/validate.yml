@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install AArch64 cross compiler
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
@@ -47,9 +47,11 @@ jobs:
         timeout-minutes: 4
         run: |
           export DVRAM_JSMIN="$RUNNER_TEMP/jsmin"
-          npm install --prefix "$RUNNER_TEMP/js" --ignore-scripts --no-audit --no-fund terser@5.39.0 esbuild@0.25.5
+          npm install --prefix "$RUNNER_TEMP/js" --ignore-scripts --no-audit --no-fund terser@5.51.4 esbuild@0.27.3
           export DVRAM_JS_MODULES="$RUNNER_TEMP/js/node_modules"
+          cp SHA256SUMS "$RUNNER_TEMP/expected"
           python3 build.py
+          sha256sum -c "$RUNNER_TEMP/expected"
           sha256sum -c SHA256SUMS
           grep -q thermal_busy stage/usr/libexec/dvram-cleaner.uc
           grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16710.js
