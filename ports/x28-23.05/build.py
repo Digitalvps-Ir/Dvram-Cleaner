@@ -33,6 +33,7 @@ css.write_bytes((r/'layout.min.css').read_bytes())
 run(['python3',s/'tools/bundle.py',stage/'www/luci-static/resources'])
 view=stage/'www/luci-static/resources/view/dvram-cleaner.js'
 run(['node',r/'minify.cjs',modules,'view',view,r/'view.min.js']);view.write_bytes((r/'view.min.js').read_bytes())
+assert view.stat().st_size <= 7*4096, "X28 UI exceeded seven 4KiB blocks"
 # Keep the public route and name; version only this package's asset URL so
 # ordinary reloads cannot reuse an old LuCI view from the browser disk cache.
 view.rename(view.with_name('dvram-cleaner-16712.js'))

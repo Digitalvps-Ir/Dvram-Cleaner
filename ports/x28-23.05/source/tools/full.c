@@ -56,6 +56,7 @@ static int fields(int vm){
  char s[256];unsigned mask=0;
  while(mask!=(vm?31u:1023u)&&line(&f,s,sizeof s)>0){
   if(vm && *s!='o' && *s!='a' && !(*s=='p' && (s[1]=='s'||(s[1]=='g' && s[2]=='s'))))continue;
+  if(!vm && *s!='M' && *s!='C' && *s!='B' && *s!='S' && *s!='D')continue;
   char *p=s;
   while(*p && *p!=(vm?' ':':'))p++;
   if(!*p)continue;
@@ -180,15 +181,14 @@ static int dispatch(long argc,char **argv){
  }
  if(argc!=3||!same(argv[1],"call"))return 1;
  char *m=argv[2];
- // Only this short-lived worker yields priority. Never change rpcd or network queues.
- defer();
- if(same(m,"traffic"))return memory(2,0);
+ if(same(m,"traffic")){defer();return memory(2,0); }
  if(same(m,"status_overview"))return snapshot(0,0,0);
  if(same(m,"status_summary")||same(m,"check"))return memory(*m=='c',0);
  if(same(m,"status_devices")){
   if(!memory(0,1))return 0;
   used=0;
  }
+ if(same(m,"reclaim")||same(m,"compact")||same(m,"zram_action")||same(m,"zram_settings"))defer();
  if(same(m,"compact")){
   const char *err=compact();
   if(err){emit("{\"ok\":false,\"code\":\"");emit(err);emit("\"}");}

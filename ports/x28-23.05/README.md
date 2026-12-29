@@ -10,7 +10,7 @@ Reclaim and Compact check the vendor soc_max sensor before and after the traffic
 
 ## Refresh and traffic
 
-Version 12 also coalesces Refresh immediately after loading. The short-lived Full worker requests lower scheduling priority for reads as well as mutations. This does not change networking, the rpcd daemon priority or the system scheduler configuration. The Memory tab reports kernel movable allocation stalls and pages scanned for direct reclaim when available. Advanced check detects increases between counter samples, without treating missing counters as zero.
+Version 12 also coalesces Refresh immediately after loading. The short-lived Full worker requests lower scheduling priority for explicit traffic sampling as well as mutations. This does not change networking, the rpcd daemon priority or the system scheduler configuration. The Memory tab reports kernel movable allocation stalls and pages scanned for direct reclaim when available. Advanced check detects increases between counter samples, without treating missing counters as zero.
 
 Repeated manual reads of the same kind share a three-second window in the current view. An advanced response covers lighter reads during that window. Failed reads may be retried immediately. No background timer is installed.
 
