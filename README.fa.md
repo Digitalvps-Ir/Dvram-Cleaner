@@ -42,14 +42,14 @@ Dvram ابزارهای RAM، کش، zram و منابع را در LuCI کنار �
 
 | | OpenWrt 25.12 | X28 با OpenWrt فروشنده 23.05.5 |
 | :--- | :--- | :--- |
-| نسخه | `1.6.8-r2` | `1.6.7-11` |
+| نسخه | `1.6.8-r2` | `1.6.7-12` پیش‌انتشار |
 | قالب | APK امضاشده | IPK / opkg |
 | معماری | `x86_64` یا `aarch64_cortex-a53` | `aarch64_generic` |
 | خروجی | Full، Lite و Resources | Full و آداپتور اختیاری سرویس zram |
 | وضعیت | آزمایشی؛ بسته‌های آزمایشگاه موجود | تطابق فایل‌های نصب‌شده قبلاً بررسی شده؛ پذیرش شبکه هنوز باز است |
-| دریافت | [دانلود APK](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [دانلود IPK مخصوص X28](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-11) |
+| دریافت | [دانلود APK](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [دانلود IPK مخصوص X28](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-12) |
 
-[گزارش نسخهٔ ۱۱](docs/X28-R11.fa.md) · [پیش‌نمایش موبایل X28 و گزارش آزمون](docs/X28-R10.fa.md)
+[گزارش نسخهٔ ۱۲](docs/X28-R12.fa.md) · [پیش‌نمایش موبایل X28 و گزارش آزمون](docs/X28-R10.fa.md)
 | راهنما | [ساخت و نصب](docs/OPENWRT-25.12.md) | [سازگاری، وابستگی‌ها و ساخت](ports/x28-23.05/README.md) |
 
 Full و Lite جایگزین یکدیگرند و Resources اختیاری است. Lite و Resources فعلاً در مسیر APK منتشر شده‌اند؛ مسیر X28 فقط Full دارد. منوها زیر **Services** قرار دارند

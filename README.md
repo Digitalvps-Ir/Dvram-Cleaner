@@ -49,15 +49,15 @@ Full and Lite are alternatives. Resources is optional. **Lite and Resources are 
 
 | | OpenWrt 25.12 | X28 vendor OpenWrt 23.05.5 |
 | :--- | :--- | :--- |
-| **Version** | `1.6.8-r2` | `1.6.7-11` |
+| **Version** | `1.6.8-r2` | `1.6.7-12` pre-release |
 | **Format** | Signed **APK** | **IPK** / opkg |
 | **Architecture** | `x86_64` or `aarch64_cortex-a53` | `aarch64_generic` |
 | **Editions** | Full · Lite · Resources | Full · optional zram service adapter |
 | **Source** | [Repository root](luci-app-dvram-cleaner) | [X28 port](ports/x28-23.05) |
 | **Status** | Experimental; existing lab packages | Previously verified installed payload; network acceptance open |
-| **Get started** | [Download APK archives](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [Download X28 IPKs](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-11) |
+| **Get started** | [Download APK archives](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [Download X28 IPKs](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-12) |
 
-[X28 r11 benchmarks](docs/X28-R11.fa.md) · [X28 mobile previews and field report](docs/X28-R10.fa.md)
+[X28 r12 benchmarks](docs/X28-R12.fa.md) · [X28 mobile previews and field report](docs/X28-R10.fa.md)
 
 <details>
 <summary><strong>Installer sizes & package verification</strong></summary>
