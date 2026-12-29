@@ -20,7 +20,7 @@ if css.exists():
 
 # Shorten private classes and CSS variables in the JS and CSS together.
 # Preserve dynamic states, route names, public ids and test hooks.
-pattern = re.compile(r'\bdvram-(?:lite-[\w-]+|reading|overview|toolbar|controls|card|shell|pair|stat(?:-primary)?|metrics|settings|field|tabs|facts|caption|swap|action-note|table|details|device-(?:metrics|heading)|resource-metrics|storage-grid|summary|empty|results|confirm-actions|status|info|notice|primary|value)(?![\w-])|--dv-[\w-]+')
+pattern = re.compile(r'\bdvram-(?:lite-[\w-]+|device|gauge|modal|time|reading|overview|toolbar|controls|card|shell|pair|stat(?:-primary)?|metrics|settings|field|tabs|facts|caption|swap|action-note|table|details|device-(?:metrics|heading)|resource-metrics|storage-grid|summary|empty|results|confirm-actions|status|info|notice|primary|value)(?![\w-])|--dv-[\w-]+')
 prefix = {'dvram-cleaner': 'dvf', 'dvram-cleaner-lite': 'dvl', 'dvram-resources': 'dvr'}[view.stem]
 names = {}
 def short(match):

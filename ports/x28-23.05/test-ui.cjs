@@ -38,10 +38,18 @@ function field(panel,name){return flatten(panel).find(n=>n.attrs?.['aria-label']
  }
  assert.equal(runtime.dashboardState.zram.boot,false);
  calls.length=0;await runtime.dashboardUpdate(async()=>({ok:false,code:'zram_start_incomplete'}));assert.deepEqual(calls,['status_devices']);
- runtime.dashboardSelected=2;runtime.dashboardZramOpen=false;calls.length=0;
+ runtime.dashboardNext={};runtime.dashboardSelected=2;runtime.dashboardZramOpen=false;calls.length=0;
  await runtime.dashboardUpdate(null,'refresh');await runtime.dashboardUpdate(null,'refresh');
  await runtime.dashboardUpdate(null,'check');await runtime.dashboardUpdate(null,'traffic');await runtime.dashboardUpdate(null,'traffic');
  assert.deepEqual(calls,['status_overview','check','traffic']);
+ await runtime.dashboardSelect(0);await runtime.dashboardUpdate(null,'refresh');
+ await runtime.dashboardSelect(2);await runtime.dashboardUpdate(null,'check');
+ assert.deepEqual(calls,['status_overview','check','traffic']);
+ runtime.dashboardNext={};response={ok:false};await runtime.dashboardUpdate(null,'refresh');
+ response={ok:true,memory:{MemTotal:1000,MemAvailable:500},counters:{},memoryPSI:null};
+ await runtime.dashboardUpdate(null,'check');await runtime.dashboardUpdate(null,'refresh');
+ assert.deepEqual(calls.slice(3),['status_overview','check']);
+ console.log('PASS: shared read window, fast retry after failure, check supersedes summary');
  runtime.dashboardNext={};runtime.dashboardCounters={oom_kill:0,pswpout:1};
  response={...response,counters:{oom_kill:0,pswpout:2},memoryPSI:null,ioPSI:null,wan:200,lan:400};
  await runtime.dashboardUpdate(null,'traffic');

@@ -17,5 +17,6 @@ SECTIONS {
  ASSERT(SIZEOF(.data) == 0, "unexpected data")
  . = ALIGN(4096);
  .bss (NOLOAD) : { *(.bss .bss.* COMMON) } :zero
+ ASSERT(SIZEOF(.bss) <= 4096, "worker exceeds one writable page")
  /DISCARD/ : { *(.dynamic .dynsym .dynstr .hash .gnu.hash .comment .note.* .eh_frame*) }
 }

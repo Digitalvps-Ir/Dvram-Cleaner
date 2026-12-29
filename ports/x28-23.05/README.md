@@ -1,6 +1,6 @@
-# X28 / OpenWrt 23.05 port — 1.6.7-10
+# X28 / OpenWrt 23.05 port — 1.6.7-11
 
-This is the source corresponding to the Full application previously verified on a ZLT X28 running vendor OpenWrt 23.05.5, Linux 4.19.205, aarch64_generic. It is not a firmware image or a universal OpenWrt IPK.
+This Full application targets a ZLT X28 running vendor OpenWrt 23.05.5, Linux 4.19.205, aarch64_generic. It is not a firmware image or a universal OpenWrt IPK.
 
 `source/` preserves the readable C, ucode, UI, ACL and menu sources. `source/zram.init` is the optional 32-2 service adapter. It delegates to the same guarded backend; it is not a separate unguarded swapoff script.
 
@@ -10,20 +10,22 @@ Reclaim and Compact check the vendor soc_max sensor before and after the traffic
 
 ## Refresh and traffic
 
-Cache Refresh now calls `status_overview`. Advanced check calls `check` for memory, VM events and optional PSI. The read-only `traffic` method adds separate `wan` (ccmni1) and `lan` (br-lan) values. Each value sums RX and TX bytes at that interface. The UI shows changes over the time between clicks. Missing interfaces stay unavailable. A counter reset starts a new baseline. These scopes can overlap and hardware offload can bypass software counters.
+Repeated manual reads of the same kind share a three-second window in the current view. An advanced response covers lighter reads during that window. Failed reads may be retried immediately. No background timer is installed.
+
+Cache Refresh calls `status_overview`. Advanced check calls `check` for memory, VM events and optional PSI. The read-only `traffic` method adds separate `wan` (ccmni1) and `lan` (br-lan) values. Each value sums RX and TX bytes at that interface. The UI shows changes over the time between clicks. Missing interfaces stay unavailable. A counter reset starts a new baseline. These scopes can overlap and hardware offload can bypass software counters.
 
 **RPC migration** — clients reading `check.traffic` must request `traffic` and use the per-interface fields. Ordinary reads never trigger reclaim. The write-side traffic checks still include every interface.
 
 ## Packages
 
-- `luci-app-dvram-cleaner_1.6.7-10_aarch64_generic.ipk`
+- `luci-app-dvram-cleaner_1.6.7-11_aarch64_generic.ipk`
 - `zram-swap-x28_32-2_all.ipk` — optional, provides/conflicts with zram-swap; **not** a generic dependency to install blindly over another vendor service.
 
 Download from the X28 GitHub release. Compare SHA256SUMS, inspect dependencies, then install the application with the device's standard opkg workflow. Do not force incompatible dependencies or architecture. This repository sync does not install or change anything on a router. The service adapter is separate because replacing a vendor boot service requires device-specific review.
 
 ## Build on Linux / WSL
 
-Prerequisites: Python 3, Node, Clang, GNU AArch64 binutils (`binutils-aarch64-linux-gnu`), terser and esbuild in a node_modules directory, and LuCI's compiled `jsmin` utility. Building does not use a router connection or a private signing key.
+Prerequisites: Zopfli 1.0.3 (build host only), Python 3, Node, Clang, GNU AArch64 binutils (`binutils-aarch64-linux-gnu`), terser and esbuild in a node_modules directory, and LuCI's compiled `jsmin` utility. Building does not use a router connection or a private signing key.
 
 ```sh
 export DVRAM_JS_MODULES=/absolute/path/to/node_modules

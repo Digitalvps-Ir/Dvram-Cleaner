@@ -37,7 +37,7 @@ jobs:
         timeout-minutes: 10
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross zopfli
       - name: Prepare LuCI minifier
         run: |
           curl -fsSL --max-time 30 --retry 3 https://raw.githubusercontent.com/openwrt/luci/3d39e8c38cfa276d5cdfad7105dbf47933eaed4f/modules/luci-base/src/jsmin.c -o "$RUNNER_TEMP/jsmin.c"
@@ -54,7 +54,7 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/expected"
           sha256sum -c SHA256SUMS
           grep -q thermal_busy stage/usr/libexec/dvram-cleaner.uc
-          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16710.js
+          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16711.js
       - name: Build standalone memory probe
         run: |
           aarch64-linux-gnu-gcc -I source/tools -nostdlib -static -ffreestanding -fno-stack-protector -Os -Wl,--build-id=none,-z,noexecstack -s source/tests/peak-x28.c -o peak-x28

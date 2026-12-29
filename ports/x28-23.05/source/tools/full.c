@@ -3,7 +3,8 @@
 typedef unsigned long U;
 _Static_assert(sizeof(U)==8,"LP64 required");
 // All output names are fixed and numeric fields are bounded by 20 digits.
-static char json[4096];
+// Leave room for the canary, counter and alignment in one 4 KiB page.
+static char json[4064];
 static unsigned used;
 static void emit(const char *p){
  while(*p){

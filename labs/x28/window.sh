@@ -34,14 +34,33 @@ $4 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ && $4!=last {close_second();last=$4}
 /Command:AT[+]COPS[?]/ {cops++;commands++}
 /Command:AT[+]CESQ/ {cesq++;commands++}
 /Command:AT[+]CPMS[?]/ {cpms++;commands++}
-/RIL_NW_LTE_THROUGHPUT_IND/ {lte++}
-/read_total_len invalided: -1/ {ril++}
+/ril_reponse_handler.*event RIL_/ {
+ if (pending) unmatched++
+ pending=1
+ if (/RIL_NW_LTE_THROUGHPUT_IND/) {lte++;pending=2}
+ if (/RIL_NW_SIGNAL_IND/) {signal++;pending=3}
+}
+/read_total_len invalided: -1/ {
+ ril++
+ if(pending==2) after_lte++
+ else if(pending==3) after_signal++
+ else if(!pending) orphan++
+ pending=0
+}
+/Command:AT[+]/ {
+ if (waiting) unresolved++
+ waiting=1
+}
+/: OK[[:space:]]*$/ && waiting {success++;waiting=0}
+/: (ERROR|[+]CM[ES] ERROR)/ && waiting {failed++;waiting=0}
 /FATAL Error in serail read:9/ {serial++;serial_now++}
 /invalide fd set/ {invalid++}
 /ql_ril_service|atcid/ && /crash loop|segfault|exited|terminated|respawn/ {exits++; print $4,"possible_service_event"}
 END {
  close_second()
  print "COPS=" cops+0,"CESQ=" cesq+0,"CPMS=" cpms+0,"LTE_indications=" lte+0,"serial_same_second_as_poll=" matched+0
+ print "signal_indications=" signal+0,"after_lte=" after_lte+0,"after_signal=" after_signal+0,"no_prior_indication=" orphan+0,"unpaired_events=" unmatched+(pending>0)
+ print "AT_OK=" success+0,"AT_error=" failed+0,"AT_unresolved=" unresolved+waiting
  print "lines=" NR,"ril=" ril+0,"serial=" serial+0,"invalid_fd=" invalid+0,"possible_exits=" exits+0
  if (!NR) exit 3
 }'

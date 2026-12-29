@@ -402,13 +402,15 @@ return view.extend({
 		if (this.dashboardBusy || document.hidden || !this.dashboardRoot.isConnected || (action && !this.dashboardAllowed))
 			return;
 		if (read) {
-			const now = performance.now(), key = read + this.dashboardSelected;
+			// Overview, Cache and closed zram all request the same summary.
+			const now = performance.now(), key = read !== 'refresh' ? read :
+				this.dashboardZramOpen ? 'devices' : this.dashboardSelected === 1 ? 'memory' : 'overview';
 			this.dashboardNext ??= {};
 			if (now < this.dashboardNext[key]) {
 				if (this.dashboardStamp) this.dashboardStamp.textContent = 'Last ' + new Date(this.dashboardTime).toLocaleTimeString('en-GB') + ' · Retry in ' + Math.ceil((this.dashboardNext[key] - now) / 1000) + ' s';
 				return;
 			}
-			this.dashboardNext[key] = now + (read === 'traffic' ? 3000 : 800);
+			this.dashboardNext[key] = now + 3000;
 		}
 		this.dashboardBusy = true;
 		this.dashboardNotice = null;
@@ -446,6 +448,12 @@ return view.extend({
 					this.dashboardZramOpen ? status() : this.dashboardSelected === 1 ? memorySummary() : summary());
 			if (next?.ok && next !== old) {
 				this.dashboardTime = Date.now();
+				// Rich results already contain current memory. Never repeat a lighter read.
+				const until = performance.now() + 3000;
+				this.dashboardNext ??= {};
+				this.dashboardNext.overview = until;
+				if (next.counters) this.dashboardNext.memory = until;
+				if ('memoryPSI' in next) this.dashboardNext.check = until;
 				this.dashboardDelta = next.memory?.MemAvailable - old?.memory?.MemAvailable;
 				if (read === 'traffic') {
 					this.dashboardPrevious = this.dashboardNet;
@@ -464,6 +472,7 @@ return view.extend({
 			if (!this.dashboardNotice)
 				this.dashboardNotice = { ok: false, text: 'Could not refresh memory statistics.' };
 		}
+		if (!this.dashboardState?.ok) this.dashboardNext = {};
 		this.dashboardBusy = false;
 		this.dashboardRoot.removeAttribute('aria-busy');
 		if (this.dashboardRoot.isConnected)
