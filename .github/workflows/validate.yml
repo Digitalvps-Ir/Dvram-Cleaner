@@ -33,17 +33,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build X28 package and standalone lab probe
+      - name: Install AArch64 cross compiler
+        timeout-minutes: 5
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/openwrt/luci/3d39e8c38cfa276d5cdfad7105dbf47933eaed4f/modules/luci-base/src/jsmin.c -o "$RUNNER_TEMP/jsmin.c"
+      - name: Prepare LuCI minifier
+        run: |
+          curl -fsSL --max-time 30 --retry 3 https://raw.githubusercontent.com/openwrt/luci/3d39e8c38cfa276d5cdfad7105dbf47933eaed4f/modules/luci-base/src/jsmin.c -o "$RUNNER_TEMP/jsmin.c"
           export DVRAM_JSMIN="$RUNNER_TEMP/jsmin"
           gcc -O2 "$RUNNER_TEMP/jsmin.c" -o "$DVRAM_JSMIN"
+      - name: Build and verify X28 packages
+        timeout-minutes: 4
+        run: |
+          export DVRAM_JSMIN="$RUNNER_TEMP/jsmin"
           npm install --prefix "$RUNNER_TEMP/js" --ignore-scripts --no-audit --no-fund terser@5.39.0 esbuild@0.25.5
           export DVRAM_JS_MODULES="$RUNNER_TEMP/js/node_modules"
           python3 build.py
           sha256sum -c SHA256SUMS
+          grep -q thermal_busy stage/usr/libexec/dvram-cleaner.uc
+          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-1679.js
+      - name: Build standalone memory probe
+        run: |
           aarch64-linux-gnu-gcc -I source/tools -nostdlib -static -ffreestanding -fno-stack-protector -Os -Wl,--build-id=none,-z,noexecstack -s source/tests/peak-x28.c -o peak-x28
       - uses: actions/upload-artifact@v4
         with:
