@@ -49,13 +49,15 @@ Full and Lite are alternatives. Resources is optional. **Lite and Resources are 
 
 | | OpenWrt 25.12 | X28 vendor OpenWrt 23.05.5 |
 | :--- | :--- | :--- |
-| **Version** | `1.6.8-r2` | `1.6.7-8` |
+| **Version** | `1.6.8-r2` | `1.6.7-9` |
 | **Format** | Signed **APK** | **IPK** / opkg |
 | **Architecture** | `x86_64` or `aarch64_cortex-a53` | `aarch64_generic` |
 | **Editions** | Full · Lite · Resources | Full · optional zram service adapter |
 | **Source** | [Repository root](luci-app-dvram-cleaner) | [X28 port](ports/x28-23.05) |
 | **Status** | Experimental; existing lab packages | Previously verified installed payload; network acceptance open |
-| **Get started** | [Download APK archives](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [Download X28 IPKs](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-8) |
+| **Get started** | [Download APK archives](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/v1.6.8-r2) | [Download X28 IPKs](https://github.com/Digitalvps-Ir/Dvram-Cleaner/releases/tag/x28-v1.6.7-9) |
+
+[X28 mobile previews and field report](docs/X28-R9.fa.md)
 
 <details>
 <summary><strong>Installer sizes & package verification</strong></summary>
@@ -64,7 +66,7 @@ These are installer bytes, **not installed footprint or runtime RAM**.
 
 | Package | x86_64 APK | aarch64_cortex-a53 APK | X28 IPK |
 | :--- | ---: | ---: | ---: |
-| Full | 18,289 B | 18,018 B | 20,031 B |
+| Full | 18,289 B | 18,018 B | 20,646 B |
 | Lite | 6,573 B | 6,619 B | — |
 | Resources | 5,978 B | 6,103 B | — |
 | Optional X28 zram adapter | — | — | 989 B |
