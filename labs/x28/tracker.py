@@ -12,6 +12,11 @@ for n in rpcd uhttpd ql_ril_service atcid;do
 done
 for i in ra0 rai0;do echo $i $(cat /sys/class/net/$i/carrier);done
 echo temp $(cat /sys/class/thermal/thermal_zone0/temp)"""
+NETWORK = """
+for counter in tx_bytes tx_dropped; do
+ if read -r value < /sys/class/net/ccmni1/statistics/$counter; then echo "$counter $value"; fi
+done"""
+NET_FIELDS = ["tx_bytes","tx_dropped"]
 DEEP = """
 awk '/pages=/ && /AdapterBlockAllocateMemory|wed_rx_bm_init|load_module/{split($3,k,"+");for(i=3;i<=NF;i++)if($i~/^pages=/){split($i,v,"=");a[k[1]]+=v[2]*4}}END{for(k in a) print k,a[k]}' /proc/vmallocinfo
 awk '/^(inode_cache|dentry|skbuff_head_cache|kmalloc-2k|nf_conntrack) /{print $1,$15*$6*4}' /proc/slabinfo"""
@@ -27,7 +32,7 @@ def parse(text):
             continue
         if len(pair)!=2 or not pair[1].isdigit(): continue
         key = pair[0].rstrip(':')
-        if key in FIELDS: d[key] = d.get(key,0)+int(pair[1])
+        if key in FIELDS or key in NET_FIELDS: d[key] = d.get(key,0)+int(pair[1])
     if not 0 <= d['MemFree'] <= d['MemAvailable'] <= d['MemTotal']: raise ValueError()
     return d
 
@@ -54,6 +59,7 @@ def main():
     parser.add_argument('--hours',type=int,choices=range(1,73),default=72)
     parser.add_argument('--resume',action='store_true')
     parser.add_argument('--once',action='store_true')
+    parser.add_argument('--network',action='store_true',help='Include optional X28 cellular upload counters')
     parser.add_argument('--reader',nargs=argparse.REMAINDER,required=True)
     opt=parser.parse_args()
     if not opt.reader: parser.error("reader required")
@@ -61,7 +67,7 @@ def main():
     opt.output.mkdir(parents=True,exist_ok=True)
     with (opt.output/'samples.csv').open('r+' if opt.resume else 'x+',newline='') as out:
         fcntl.flock(out,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        fields=['UTC','status']+FIELDS
+        fields=['UTC','status']+FIELDS+(NET_FIELDS if opt.network else [])
         writer=csv.DictWriter(out,fieldnames=fields)
         rows=[]
         i=0
@@ -84,7 +90,7 @@ def main():
             now=time.time()
             row=dict(UTC=datetime.datetime.fromtimestamp(now,datetime.timezone.utc).isoformat())
             try:
-                cp=subprocess.run(opt.reader+[QUERY+(DEEP if i%15==0 else '')],text=True,
+                cp=subprocess.run(opt.reader+[QUERY+(NETWORK if opt.network else '')+(DEEP if i%15==0 else '')],text=True,
                                   stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=40)
                 if cp.returncode==75: raise ValueError()
                 if cp.returncode: raise SystemExit('Reader failed. Check identity and transport.')

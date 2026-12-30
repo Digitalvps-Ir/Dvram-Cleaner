@@ -29,3 +29,11 @@ with tempfile.TemporaryDirectory() as out:
     subprocess.run(cmd+['--resume']+reader+[fake],check=True)
     data=json.loads((pathlib.Path(out)/'summary.json').read_text())
     assert (data['attempts'],data['samples'],data['failed'])==(3,2,1)
+
+with tempfile.TemporaryDirectory() as out:
+    fake="print('100\\nboot test\\nMemTotal: 1024\\nMemFree: 20\\nMemAvailable: 400\\ntx_bytes 4294967301\\ntx_dropped 3')"
+    subprocess.run([sys.executable,str(pathlib.Path(__file__).with_name('tracker.py')),out,'--once','--network']+reader+[fake],check=True)
+    import csv
+    with open(pathlib.Path(out)/'samples.csv') as f:
+        r=next(csv.DictReader(f))
+    assert r['tx_bytes']=='4294967301' and r['tx_dropped']=='3'
