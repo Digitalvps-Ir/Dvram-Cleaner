@@ -13,3 +13,4 @@ __pycache__/
 *.pcapng
 *.key
 *-private.pem
+/ports/x28-23.05/.dvram-build-*/

@@ -203,7 +203,6 @@ function memoryDetails({ memory: m, counters: c = {} }) {
 		])]),
 		section('Since boot', [metricGrid([
 			['Pages swapped in', c.pswpin], ['Pages swapped out', c.pswpout],
-			['Movable stalls', c.allocstall_movable], ['Direct scans (pages)', c.pgscan_direct],
 			['OOM kills', c.oom_kill, c.oom_kill > 0]
 		])])
 	]);
@@ -269,9 +268,8 @@ return view.extend({
 		}
 		this.dashboardState = state;
 		this.dashboardTime = Date.now();
-		this.dashboardPrevious = this.dashboardSignal = this.dashboardNet = this.dashboardDelta = null;
-		this.dashboardCounters = state?.counters;
-		this.dashboardNext = state?.ok ? { overview: performance.now() + 3000 } : {};
+		this.dashboardPrevious = this.dashboardSignal = this.dashboardNet = this.dashboardCounters = this.dashboardDelta = null;
+		this.dashboardNext = {};
 		this.dashboardZramOpen = false;
 		this.dashboardAllowed = L.hasViewPermission() === true;
 		this.dashboardSelected = 0;
@@ -348,7 +346,7 @@ return view.extend({
 		const ready = !!this.dashboardState?.ok;
 		this.dashboardRefresh.disabled = !!this.dashboardBusy;
 		this.dashboardStamp.textContent = ready ? 'Updated ' + new Date(this.dashboardTime).toLocaleTimeString('en-GB') +
-			(Number.isFinite(this.dashboardDelta) ? ' · Available Δ ' + (this.dashboardDelta > 0 ? '+' : '') + mib(this.dashboardDelta) : '') : '';
+			(Number.isFinite(this.dashboardDelta) ? ' · RAM change ' + (this.dashboardDelta > 0 ? '+' : '') + mib(this.dashboardDelta) : '') : '';
 		this.dashboardTabs.hidden = !ready;
 		this.dashboardEmpty.hidden = ready;
 		if (!ready)
@@ -463,7 +461,7 @@ return view.extend({
 				}
 				if (next.counters) {
 					const prev = this.dashboardCounters;
-					this.dashboardSignal = ['oom_kill','pgscan_direct','allocstall_movable','pswpout','pswpin'].find(k => Number.isFinite(prev?.[k]) && next.counters[k] > prev[k]);
+					this.dashboardSignal = ['oom_kill','pswpout','pswpin'].find(k => next.counters[k] > prev?.[k]);
 					this.dashboardCounters = next.counters;
 				}
 			}
@@ -518,9 +516,7 @@ return view.extend({
 			caption.push(memoryPSI == null && ioPSI == null ? 'PSI unavailable. Using RAM and swap counters.' :
 				'10s PSI (%) · RAM ' + (memoryPSI ?? unavailable) + ' · I/O ' + (ioPSI ?? unavailable));
 			if (this.dashboardSignal)
-				caption.push(this.dashboardSignal === 'oom_kill' ? 'New OOM kill.' :
-					this.dashboardSignal === 'pgscan_direct' ? 'Kernel scanned pages for direct reclaim.' :
-					this.dashboardSignal === 'allocstall_movable' ? 'Kernel allocation stalls increased.' : 'Swap activity since last counter sample.');
+				caption.push(this.dashboardSignal === 'oom_kill' ? 'New OOM kill since last counter sample.' : 'Swap activity since last counter sample.');
 		}
 		const net = this.dashboardNet, prev = this.dashboardPrevious;
 		if (net) {

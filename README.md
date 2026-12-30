@@ -1,3 +1,5 @@
+[X28 · 1.7.0-1 · Release notes](ports/x28-23.05/RELEASE.fa.md)
+
 <div align="center">
 
 <picture>

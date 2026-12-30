@@ -14,12 +14,7 @@ if css.exists():
     start = re.search(r'''E\(["']link["'],''', code).start()
     end = code.index('}))', start) + 2
     assert 'layout.css' in code[start:end]
-    sheet = css.read_text().strip()
-    literal = json.dumps(sheet)
-    # Share the repeated private selector. Rebuild once in the browser, never on the router.
-    if view.stem == 'dvram-cleaner' and sheet.count('#dvram-cleaner') > 5 and '^' not in sheet:
-        literal = json.dumps(sheet.replace('#dvram-cleaner', '^')) + '.replaceAll("^","#dvram-cleaner")'
-    code = code[:start] + 'E("style",{id:"' + view.stem + '-style"},' + literal + ')' + code[end:]
+    code = code[:start] + 'E("style",{id:"' + view.stem + '-style"},' + json.dumps(css.read_text().strip()) + ')' + code[end:]
     css.unlink()
     css.parent.rmdir()
 

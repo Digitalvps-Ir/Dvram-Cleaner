@@ -62,11 +62,5 @@ function field(panel,name){return flatten(panel).find(n=>n.attrs?.['aria-label']
  await runtime.dashboardUpdate(null,'traffic');
  assert(text(runtime.dashboardCachePanel()).includes('WAN 1.0 MiB'));
  assert(text(runtime.dashboardCachePanel()).includes('LAN baseline'));
- runtime.dashboardNext={};runtime.dashboardCounters={pgscan_direct:10,allocstall_movable:2};
- response={ok:true,memory:{MemTotal:1000,MemAvailable:500},counters:{pgscan_direct:15,allocstall_movable:2},memoryPSI:null};
- await runtime.dashboardUpdate(null,'check');assert.equal(runtime.dashboardSignal,'pgscan_direct');
- assert(text(runtime.dashboardCachePanel()).includes('direct reclaim'));
- runtime.dashboardNext={};response={...response,counters:{pgscan_direct:0,allocstall_movable:0}};
- await runtime.dashboardUpdate(null,'check');assert.equal(runtime.dashboardSignal,undefined);
  console.log('PASS: lightweight overview, lazy Memory counters, no redundant reads after confirmed settings/boot writes, partial failures still refresh');
 })().catch(e=>{console.error(e);process.exitCode=1});

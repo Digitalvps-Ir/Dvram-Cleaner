@@ -49,14 +49,13 @@ static int line(struct input *f,char *out,int cap){
  }
 }
 static int fields(int vm){
- const char *names=vm?"oom_kill\0pswpin\0pswpout\0allocstall_movable\0pgscan_direct\0":
+ const char *names=vm?"oom_kill\0pswpin\0pswpout\0":
   "MemTotal\0MemAvailable\0MemFree\0Cached\0Buffers\0SReclaimable\0Dirty\0SwapTotal\0SwapFree\0Shmem\0";
  struct input f;f.lo=f.hi=0;f.fd=file(vm?"/proc/vmstat":"/proc/meminfo",O_RDONLY);
  if(f.fd<0)return vm;
  char s[256];unsigned mask=0;
- while(mask!=(vm?31u:1023u)&&line(&f,s,sizeof s)>0){
-  if(vm && *s!='o' && *s!='a' && !(*s=='p' && (s[1]=='s'||(s[1]=='g' && s[2]=='s'))))continue;
-  if(!vm && *s!='M' && *s!='C' && *s!='B' && *s!='S' && *s!='D')continue;
+ while(mask!=(vm?7u:1023u)&&line(&f,s,sizeof s)>0){
+  if(vm && *s!='p'&&*s!='o')continue;
   char *p=s;
   while(*p && *p!=(vm?' ':':'))p++;
   if(!*p)continue;
@@ -181,7 +180,7 @@ static int dispatch(long argc,char **argv){
  }
  if(argc!=3||!same(argv[1],"call"))return 1;
  char *m=argv[2];
- if(same(m,"traffic")){defer();return memory(2,0); }
+ if(same(m,"traffic"))return memory(2,0);
  if(same(m,"status_overview"))return snapshot(0,0,0);
  if(same(m,"status_summary")||same(m,"check"))return memory(*m=='c',0);
  if(same(m,"status_devices")){

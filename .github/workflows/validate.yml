@@ -55,7 +55,7 @@ jobs:
           sha256sum -c "$RUNNER_TEMP/expected"
           sha256sum -c SHA256SUMS
           grep -q thermal_busy stage/usr/libexec/dvram-cleaner.uc
-          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16712.js
+          grep -q thermal_busy stage/www/luci-static/resources/view/dvram-cleaner-16711.js
       - name: Test optional X28 tools
         run: |
           python3 targeted/build.py

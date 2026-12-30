@@ -1,3 +1,5 @@
+[نسخهٔ نهایی X28 و نکات ارتقا](ports/x28-23.05/RELEASE.fa.md)
+
 <div align="center">
 
 <picture>
