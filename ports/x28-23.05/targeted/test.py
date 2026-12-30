@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as root:
     original=digest()
     assert run('scan',0)==[b'mt_wifi',b'512',b'512']
     lock=put('var/lock/dvram-cleaner.lock','')
-    for nic in ('ra0','rai0'): put('sys/class/net/'+nic+'/carrier','1')
+    for nic in ('ra0','rai0','ccmni1'): put('sys/class/net/'+nic+'/carrier','1')
     zone='sys/class/thermal/thermal_zone0/'
     put(zone+'type','soc_max')
     put(zone+'temp','84000')
@@ -44,6 +44,17 @@ with tempfile.TemporaryDirectory() as root:
     put('sys/class/net/ra0/carrier','0')
     run(apply,4)
     put('sys/class/net/ra0/carrier','1')
+    stats='sys/class/net/ccmni1/statistics/'
+    put(stats+'rx_bytes','0')
+    put(stats+'tx_bytes','invalid')
+    run(apply,4)
+    put(stats+'tx_bytes','0')
+    import threading
+    for field in ('rx_bytes','tx_bytes'):
+        change=threading.Timer(0.25,put,args=(stats+field,'24000'))
+        change.start()
+        run(apply,4)
+        change.join()
     result=run(apply,0)
     assert result[:2]==[b'mt_wifi',b'512']
     assert 0<=int(result[2])<=512

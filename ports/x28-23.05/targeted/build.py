@@ -4,12 +4,12 @@ from pathlib import Path
 
 os.chdir(Path(__file__).resolve().parent)
 binary = Path("dvram-cache")
-subprocess.run(["aarch64-linux-gnu-gcc","-Wall","-Werror","-Os","-I../source/tools",
+subprocess.run(["aarch64-linux-gnu-gcc","-Wall","-Werror","-Os","-fno-unwind-tables","-fno-asynchronous-unwind-tables","-I../source/tools",
                 "-nostdlib","-static-pie","-fPIE","-ffreestanding","-fno-stack-protector",
                 "-Wl,--build-id=none,-z,noexecstack,-z,max-page-size=4096","-s","cache.c","-o",binary],check=True)
 payload = binary.read_bytes()
 control = f"""Package: dvram-targeted-cache
-Version: 1.0.0-1
+Version: 1.0.1-1
 Architecture: aarch64_generic
 Maintainer: Dvram Cleaner
 Section: utils
@@ -28,7 +28,7 @@ def archive(*items):
             tar.addfile(info,io.BytesIO(data))
     return gzip.compress(out.getvalue(),mtime=0)
 
-ipk=Path("dvram-targeted-cache_1.0.0-1_aarch64_generic.ipk")
+ipk=Path("dvram-targeted-cache_1.0.1-1_aarch64_generic.ipk")
 ipk.write_bytes(archive(("debian-binary",b"2.0\n",0o644),
     ("control.tar.gz",archive(("control",control.encode(),0o644)),0o644),
     ("data.tar.gz",archive(("usr/sbin/dvram-cache",payload,0o700)),0o644)))

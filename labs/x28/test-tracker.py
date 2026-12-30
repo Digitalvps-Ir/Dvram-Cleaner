@@ -13,3 +13,19 @@ except ValueError:
 else:
     raise AssertionError('invalid sample accepted')
 print('PASS tracker')
+
+a.update(boot=1,ticks=200,idle=150)
+b=dict(a,uptime=200,ticks=300,idle=245)
+assert summary([a,b])['cpu_busy_percent']==5
+assert summary([a,dict(b,boot=2)])['latest_segment']==1
+assert summary([a,dict(b,ticks=100)])['cpu_busy_percent'] is None
+import tempfile, subprocess, sys, pathlib, json
+with tempfile.TemporaryDirectory() as out:
+    cmd=[sys.executable,str(pathlib.Path(__file__).with_name('tracker.py')),out,'--once']
+    reader=['--reader',sys.executable,'-c']
+    fake="print('100\\nboot test\\nMemTotal: 1024\\nMemFree: 50\\nMemAvailable: 600')"
+    subprocess.run(cmd+reader+[fake],check=True)
+    assert subprocess.run(cmd+['--resume']+reader+['exit(75)']).returncode==1
+    subprocess.run(cmd+['--resume']+reader+[fake],check=True)
+    data=json.loads((pathlib.Path(out)/'summary.json').read_text())
+    assert (data['attempts'],data['samples'],data['failed'])==(3,2,1)

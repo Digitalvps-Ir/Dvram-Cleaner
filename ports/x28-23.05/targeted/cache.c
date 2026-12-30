@@ -73,9 +73,24 @@ static long forwarded(void){
  while(*p && *p!=' ')p++;
  *p=0;return decimal(s);
 }
+struct traffic { long packets,rx,tx; };
+static long counter(const char *path){
+ char buf[32];
+ return readval(path,buf,sizeof buf)?decimal(buf):-1;
+}
+static struct traffic snapshot(void){
+ return (struct traffic){forwarded(),
+  counter("/sys/class/net/ccmni1/statistics/rx_bytes"),
+  counter("/sys/class/net/ccmni1/statistics/tx_bytes")};
+}
+static int busy(struct traffic a,struct traffic b,long packets,long bytes){
+ return a.packets<0||a.rx<0||a.tx<0||b.packets<a.packets||b.rx<a.rx||b.tx<a.tx||
+  b.packets-a.packets>packets||b.rx-a.rx>bytes||b.tx-a.tx>bytes;
+}
 static int ready(void){
  char b[32];
- if(!match("/sys/class/net/ra0/carrier","1")||
+ if(!match("/sys/class/net/ccmni1/carrier","1")||
+    !match("/sys/class/net/ra0/carrier","1")||
     !match("/sys/class/net/rai0/carrier","1")||
     !match("/sys/class/thermal/thermal_zone0/type","soc_max")||
     !readval("/sys/class/thermal/thermal_zone0/temp",b,sizeof b))return 0;
@@ -93,13 +108,13 @@ void enter(long *stack){
  if(!apply && !(*stack==2 && same(argv[1],"scan")))stop(2);
  if(!match("/tmp/sysinfo/board_name","Tozed,X28P")||
     !match("/proc/sys/kernel/osrelease","4.19.205"))stop(3);
- long last=0;
+ struct traffic last={0};
  if(apply){
   int lock=file("/var/lock/dvram-cleaner.lock",O_CREAT|O_RDWR|O_NOFOLLOW|O_NONBLOCK);
   if(lock<0||K(flock,lock,LOCK_EX|LOCK_NB,0,0)||!ready())stop(4);
-  last=forwarded();pause_ms(500);
-  long now=forwarded();
-  if(last<0||now<last||now-last>10)stop(4);
+  last=snapshot();pause_ms(500);
+  struct traffic now=snapshot();
+  if(busy(last,now,10,16384))stop(4);
   last=now;
  }
  static const char names[]="mt_wifi\0mtk_warp\0bluetooth\0gps_drv\0hw_nat\0conninfra\0nf_conntrack\0btmtk_uart\0mapfilter\0cryptodev\0";
@@ -123,8 +138,8 @@ void enter(long *stack){
   if(k && apply){
    if(!ready())stop(4);
    for(long pos=0;pos<st.st_size;pos+=262144){
-    long now=forwarded();
-    if(now<last||now-last>2)stop(4);
+    struct traffic now=snapshot();
+    if(busy(last,now,2,4096))stop(4);
     last=now;
     if(K(fadvise64,fd,pos,262144,POSIX_FADV_DONTNEED))stop(5);
     pause_ms(50);
