@@ -172,3 +172,8 @@ The source archive includes both tracks. It excludes credentials, signing privat
 **Dvram Cleaner** · Built by [DigitalVPS](https://github.com/Digitalvps-Ir)<br>[GPL-2.0-only](COPYING) · [Report an issue](https://github.com/Digitalvps-Ir/Dvram-Cleaner/issues) · [فارسی](README.fa.md)
 
 </div>
+
+
+## DvTools 0.5.1
+
+The optional unified DvTools view opens the full Dvram controls from its memory tab. Keep the existing safety checks and back up before package changes.
